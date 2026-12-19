@@ -10,10 +10,11 @@ The loader fits one build of the engine:
 | Game                            | Engine          | Build                                | Modkit       |
 |---------------------------------|-----------------|--------------------------------------|--------------|
 | Graviteam Tactics: Tunisia 1943 | GRAVITECH3 6.02 | `Dec 18 2026 16:03:54 final release` | 1.0.2        |
+| Graviteam Tactics: Mius-Front   | GRAVITECH3 6.02 | `Dec 18 2026 16:03:54 final release` | 1.0.2        |
 | Graviteam Tactics: Tunisia 1943 | GRAVITECH3 6.02 | `Nov 21 2026 16:21:40 final release` | 1.0.0, 1.0.1 |
 | Graviteam Tactics: Mius-Front   | GRAVITECH3 6.02 | `Nov 21 2026 16:21:40 final release` | 1.0.1        |
 
-Mius-Front shipped the same libraries as Tunisia 1943. Its update of 19 December 2026 is not checked yet.
+Both games ship the same libraries, byte for byte.
 
 The game writes its build to `out/common_engine.log` at each start. `loader/build.h` holds the link time stamp and
 the size of each game library, with every address and offset that the loader uses. When one library differs, the
