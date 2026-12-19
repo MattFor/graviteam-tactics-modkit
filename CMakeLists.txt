@@ -18,12 +18,8 @@ target_include_directories(dinput8 PRIVATE include)
 target_compile_definitions(dinput8 PRIVATE GTM_VERSION="${PROJECT_VERSION}")
 
 # a mod is one DLL that includes gtmod.h; the example is built, not installed
-foreach(mod direct-control example)
-	add_library(${mod} SHARED mods/${mod}/${mod}.cpp)
-	target_include_directories(${mod} PRIVATE include)
-endforeach()
+add_library(example SHARED mods/example/example.cpp)
+target_include_directories(example PRIVATE include)
 
 # cmake --install build --prefix "<game folder>"
 install(TARGETS dinput8 RUNTIME DESTINATION .)
-install(TARGETS direct-control RUNTIME DESTINATION modkit/mods)
-install(FILES mods/direct-control/direct-control.ini DESTINATION modkit/mods)

@@ -132,7 +132,7 @@ When the game updates, the loader turns itself off. To bring it back:
    that it uses. Most offsets inside objects keep their value from build to build.
 4. Check each one in the running game before any code writes to it: `read` the field and compare it with what the
    screen shows. A name or a count next to a field is a good check that the address is right.
-5. Run `tests/direct-control`. It needs a saved quick battle with a tank on the player's side.
+5. Run `tests/loader`, then the battle test of each mod. They need a saved quick battle.
 
 The decompiled listings are made from the game's files. They stay in `~/.cache/graviteam-tactics-modkit`, outside
 the repository.

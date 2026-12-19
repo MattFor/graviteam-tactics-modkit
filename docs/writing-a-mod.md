@@ -6,17 +6,17 @@ description there.
 
 ## Start
 
-1. Copy `mods/example` to `mods/NAME` and rename `example.cpp` to `NAME.cpp`.
-2. Add `NAME` to the `foreach(mod ...)` line in `CMakeLists.txt`, and an `install` line like that of Direct Control.
-3. Build and install: `cmake --build --preset mingw && cmake --install build --prefix "$(tools/gtctl path)"`.
-
-A mod can also live outside this repository. It needs only the header:
+1. Copy `include/gtmod.h` and `mods/example/example.cpp` into a folder of your own. Rename the `.cpp` file.
+2. Build it. Link with `-static`: the game folder has no MinGW runtime DLLs.
+3. Copy the DLL to `<game>/modkit/mods` and start the game.
 
 ```sh
-x86_64-w64-mingw32-g++ -std=c++20 -shared -static -I include -o my-mod.dll my-mod.cpp
+x86_64-w64-mingw32-g++ -std=c++20 -shared -static -o my-mod.dll my-mod.cpp
+cp my-mod.dll "$(tools/gtctl path)/modkit/mods/"
 ```
 
-Link with `-static`: the game folder has no MinGW runtime DLLs.
+[Direct Control](https://github.com/MattFor/graviteam-tactics-direct-control) is a full mod in a repository of its
+own, with CMake, a settings file, a battle test and a release.
 
 ## What a mod can do
 
@@ -36,7 +36,7 @@ Link with `-static`: the game folder has no MinGW runtime DLLs.
 | Change engine code                 | `hook_call`, `hook_vtable`                                                           |
 | Talk to a shell                    | `log`, `add_command`                                                                 |
 
-`mods/example` is 50 lines. `mods/direct-control` uses most of the table.
+`mods/example` is 50 lines. Direct Control uses most of the table.
 
 ## Rules
 
@@ -66,7 +66,7 @@ tools/gtctl shot look.png
 tools/gtctl stop
 ```
 
-Write the facts that a test needs into a console command of the mod, as `direct-control state` does. Then a test is
-a shell script that sends keys and compares numbers: see `tests/direct-control`.
+Write the facts that a test needs into a console command of the mod, as the `state` command of Direct Control does.
+Then a test is a shell script that sends keys and compares numbers: see its `tests/battle`, and `tests/loader` here.
 
 `gtctl run` hides the game on Linux only. `gtctl` is not tested on Windows yet.

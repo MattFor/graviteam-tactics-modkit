@@ -35,8 +35,8 @@ jobs:
           ruff format --check .
       - name: Shell
         run: |
-          shellcheck tests/direct-control
-          shfmt -d -i 4 -ci -bn tests/direct-control
+          shellcheck tests/loader
+          shfmt -d -i 4 -ci -bn tests/loader
 
   test:
     name: Build and test
@@ -53,7 +53,7 @@ jobs:
           cmake --preset mingw -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
           cmake --build --preset mingw
       - name: Test the tools
-        # The battle test (tests/direct-control) needs the game, so it runs on a developer's machine only.
+        # The battle test (tests/loader) needs the game, so it runs on a developer's machine only.
         run: python3 -m unittest discover -s tests
 
   package:

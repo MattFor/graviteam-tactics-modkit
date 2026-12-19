@@ -1,0 +1,27 @@
+#!/bin/sh
+# shellcheck disable=SC2016 # check runs its second argument with eval
+# Plays the saved battle without a window and checks that the loader starts, loads the example mod and runs
+# console commands. Build first: the test installs the loader and the example mod into the game folder.
+set -eu
+root="$(dirname "$0")/.."
+gt="$root/tools/gtctl"
+game=$("$gt" path)
+trap '"$gt" stop; rm -f "$game/modkit/mods/example.dll"' EXIT
+
+check() { if eval "$2"; then echo "ok   $1"; else
+    echo "FAIL $1"
+    failed=1
+fi; }
+failed=0
+
+"$gt" stop
+cmake --install "$root/build" --prefix "$game" >/dev/null
+mkdir -p "$game/modkit/mods"
+cp "$root/build/example.dll" "$game/modkit/mods/"
+"$gt" run >/dev/null
+"$gt" wait --engine 'Load time [0-9.]+ seconds' -t 300 >/dev/null
+check "the loader loads the example mod" '"$gt" wait --all "mod example.dll: loaded" -t 60 >/dev/null'
+check "the console lists the vehicles" '[ "$("$gt" cmd objects i_techn | wc -l)" -gt 0 ]'
+check "it reads memory" '"$gt" cmd read u32 @i_gamespec:gamespec+260 1 | grep -Eq "^[0-9]+"'
+check "a command of the mod answers" '"$gt" cmd speed 2>&1 | grep -Eq "^[0-9.]+$|select a vehicle"'
+exit $failed

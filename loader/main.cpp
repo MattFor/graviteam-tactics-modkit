@@ -120,6 +120,8 @@ namespace
 		CreateDirectoryA( base_dir, nullptr );
 
 		char path[MAX_PATH];
+		snprintf( path, sizeof path, "%s\\mods", base_dir );
+		CreateDirectoryA( path, nullptr ); // shows the player where a mod goes
 		snprintf( path, sizeof path, "%s\\modkit.log", base_dir );
 		WIN32_FILE_ATTRIBUTE_DATA info;
 		bool                      big = GetFileAttributesExA( path, GetFileExInfoStandard, &info ) && info.nFileSizeLow > ( 4u << 20 );
