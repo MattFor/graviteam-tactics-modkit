@@ -168,6 +168,7 @@ def run(args):
 
 def program(args):
 	"""The starter's arguments for the tactical battle saved last."""
+	# never the menu (opgame): a battle started there runs on the player's own profile and replaces his autosave
 	return [
 		"root\\programs\\tacgame.progpack,",
 		"data\\common\\shared\\config\\tacgame_image.cfgpack,",

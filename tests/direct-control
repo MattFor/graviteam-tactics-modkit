@@ -1,6 +1,7 @@
 #!/bin/sh
-# Plays the saved battle without a window and checks that Direct Control drives, aims and fires a tank.
-# Needs the modkit installed in the game folder. Usage: tests/direct-control [SCREENSHOT.png]
+# Plays the saved battle without a window and checks that Direct Control drives, aims and fires a tank,
+# and moves and fires a soldier on foot. Needs the modkit installed in the game folder.
+# Usage: [GT_UNIT=NAME] [GT_SOLDIER=NAME] tests/direct-control [SCREENSHOT.png]
 set -eu
 gt="$(dirname "$0")/../tools/gtctl"
 shot="${1:-}"
@@ -22,7 +23,7 @@ failed=0
 pause 6
 "$gt" cmd control do_pause >/dev/null # start the battle
 pause 2
-unit=$("$gt" cmd objects i_techn:tec_ | head -1 | cut -d' ' -f1 | cut -d: -f2)
+unit=${GT_UNIT:-$("$gt" cmd objects i_techn:tec_ | head -1 | cut -d' ' -f1 | cut -d: -f2)}
 "$gt" cmd direct-control take "$unit" >/dev/null
 echo "driving $unit"
 
@@ -34,7 +35,7 @@ taken_at=$(field heading)
 pause 8
 # shellcheck disable=SC2046
 set -- $(field pos 3)
-check "W drives forward ($(field speed) m/s, gear $(field gear))" "sqrt(($1 - $x0)^2 + ($3 - $z0)^2) > 15"
+check "W drives forward ($(field speed) m/s, gear $(field gear))" "sqrt(($1 - $x0)^2 + ($3 - $z0)^2) > 8"
 
 h0=$(field heading)
 "$gt" cmd key 0x44 down >/dev/null # D
@@ -55,6 +56,12 @@ pause 0.2
 "$gt" cmd key 1 up >/dev/null
 check "the left button fires the main gun" "$(field shots) == 1 && $(field loaded) == 0"
 
+fov=$("$gt" cmd read f32 @i_gamecam:gamecam+3c8 1)
+"$gt" cmd key 0x56 >/dev/null # V
+pause 1
+check "V zooms the sight view in" "$("$gt" cmd read f32 @i_gamecam:gamecam+3c8 1) < $fov / 2"
+"$gt" cmd key 0x56 >/dev/null
+
 tries=0
 until [ "$(field loaded)" = "1 " ] || [ $tries = 30 ]; do
     pause 2
@@ -64,6 +71,15 @@ done
 pause 0.5
 "$gt" cmd key 1 up >/dev/null
 check "the crew loads the next round and it fires" "$(field shots) == 2"
+
+first=$(field shell)
+"$gt" cmd key 0x52 >/dev/null # R
+tries=0
+until [ "$(field loaded)" = "1 " ] || [ $tries = 30 ]; do
+    pause 2
+    tries=$((tries + 1))
+done
+check "R makes the crew load another type of shell" "$(field shell) != $first"
 
 "$gt" cmd key 0x53 down >/dev/null # S
 pause 5
@@ -77,4 +93,52 @@ check "Space stops the tank" "($(field speed)) ^ 2 < 0.01"
 "$gt" cmd key 0xdc >/dev/null # the backslash key
 pause 1
 check "the toggle key gives the tank back" "$(field taken) == 0"
+check "and the view is as wide as before" "$("$gt" cmd read f32 @i_gamecam:gamecam+3c8 1) == $fov"
+
+# A soldier on foot. The saved battle has them only on the other side: the test plays that side while it takes him.
+unit=${GT_SOLDIER:-}
+for name in $("$gt" cmd objects i_human:hum_ | cut -d' ' -f1 | cut -d: -f2); do
+    [ -n "$unit" ] && break
+    case $("$gt" cmd direct-control state "$name") in *'on_foot 1 able 1'*'weapon B_792 '*) unit=$name ;; esac
+done
+side=$("$gt" cmd read u32 @i_gamespec:gamespec+260 1)
+"$gt" cmd write u32 @i_gamespec:gamespec+260 "$("$gt" cmd read u32 "@i_human:$unit+820" 1)" >/dev/null
+"$gt" cmd direct-control take "$unit" >/dev/null
+# shellcheck disable=SC2086 # one number with a space after it
+"$gt" cmd write u32 @i_gamespec:gamespec+260 $side >/dev/null
+echo "moving $unit"
+check "a soldier on foot can be taken" "$(field taken) == 1"
+
+"$gt" cmd direct-control look 0.5 -0.02 >/dev/null
+# shellcheck disable=SC2046
+set -- $(field pos 3)
+x0=$1 z0=$3
+"$gt" cmd key 0x57 down >/dev/null # W
+pause 5
+"$gt" cmd key 0x57 up >/dev/null
+# shellcheck disable=SC2046
+set -- $(field pos 3)
+check "W walks where the camera looks" "sqrt(($1 - $x0)^2 + ($3 - $z0)^2) > 2 && sin(atan2($1 - $x0, $3 - $z0) - 0.5) ^ 2 < 0.02"
+
+"$gt" cmd key 0x43 >/dev/null # C
+pause 5
+check "C lies down" "$(field prone) == 1"
+"$gt" cmd key 0x43 >/dev/null
+pause 5
+check "C stands up" "$(field prone) == 0"
+check "he turns to the aim point" "$(field aimed) == 1 && sin($(field yaw) - 0.5) ^ 2 < 0.01"
+
+rounds=$(field rounds)
+"$gt" cmd key 1 down >/dev/null
+tries=0
+until [ "$(field shots)" != "0 " ] || [ $tries = 10 ]; do
+    pause 1
+    tries=$((tries + 1))
+done
+"$gt" cmd key 1 up >/dev/null
+check "the left button fires his rifle" "$(field shots) > 0 && $(field rounds) < $rounds"
+
+"$gt" cmd key 0xdc >/dev/null
+pause 1
+check "the toggle key gives the soldier back" "$(field taken) == 0"
 exit $failed

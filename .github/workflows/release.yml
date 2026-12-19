@@ -3,6 +3,8 @@ name: Release
 on:
   push:
     tags: ['v*']
+  # A run by hand builds and tests the same way and publishes nothing.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -14,6 +16,7 @@ jobs:
   release:
     name: GitHub release
     needs: ci
+    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

@@ -31,10 +31,11 @@ extern "C"
 		float throttle;       // -1 full reverse .. 1 full forward
 		float steer;          // -1 left .. 1 right
 		float brake;          // 0 .. 1
-		int   aim;            // 1: the gunner turns the turret and gun toward target
+		int   aim;            // 1: the gunner lays the gun so that a shell reaches target
 		float target[3];      // a point in the world
 		int   fire;           // 1: fire the main gun as soon as a round is loaded; the crew loads the next one
 		int   fire_secondary; // 1: fire the coaxial machine gun
+		int   shell;          // 1 + the index of the shell type the crew loads next; 0 leaves the choice to the crew
 	} gtm_vehicle_input;
 
 	typedef struct gtm_vehicle_state
@@ -53,7 +54,46 @@ extern "C"
 		float reload; // seconds until it does
 		int   rounds; // rounds left of the shell type in use
 		int   shots;  // shots the main gun has fired
+		int   shell;  // index of the shell type in use, -1 without a main gun
+		float muzzle[3];
+		float gun_forward[3]; // where the main gun points now
+		float drop;           // metres a shell falls on the way to the target of vehicle_input; 0 for a vehicle that is not taken
 	} gtm_vehicle_state;
+
+	// One type of ammunition a vehicle carries.
+	typedef struct gtm_shell
+	{
+		const char* name;   // the game's name of it: "M3_M61"
+		int         rounds; // rounds left
+		int         main;   // 1 when it fits the main gun
+	} gtm_shell;
+
+	// What the player asks of the soldier he moves. The loader applies it in every simulation step.
+	typedef struct gtm_soldier_input
+	{
+		float move[3];   // the direction to go, in the world; all zero: stay
+		int   run;       // 1: run; a prone soldier has one speed
+		int   prone;     // 1: lie down, 0: stand up
+		int   aim;       // 1: turn to target while he stays in place
+		float target[3]; // a point in the world
+		int   fire;      // 1: stop and fire his first weapon at target
+	} gtm_soldier_input;
+
+	typedef struct gtm_soldier_state
+	{
+		float       position[3];
+		float       yaw;    // rad, 0 is +z, pi/2 is +x
+		float       health; // 1 is fit
+		int         alive;
+		int         on_foot; // 0 while he sits in a vehicle: position is not valid then
+		int         able;    // 1: he does what soldier_input asks; 0 while he is wounded, stunned or not on foot
+		int         prone;
+		int         aimed;  // he faces the target
+		int         loaded; // his first weapon holds a round
+		int         rounds; // rounds left for it
+		int         shots;  // shots it has fired
+		const char* weapon; // the game's name of it: "B_792"
+	} gtm_soldier_state;
 
 	typedef struct gtm_api
 	{
@@ -105,7 +145,7 @@ extern "C"
 		void* ( *selected )( void );
 		void ( *select )( void* unit );
 
-		// The vehicle a unit is, or the one a soldier sits in. NULL for a soldier on foot.
+		// The vehicle a unit is, or the one a soldier sits in. NULL for a soldier on foot: soldier_take is for him.
 		void* ( *vehicle_of )( void* unit );
 
 		// The engine's name of a unit ("tec_18882221"): find( "i_techn", name ) returns it again.
@@ -124,6 +164,9 @@ extern "C"
 		void ( *vehicle_input )( const gtm_vehicle_input* input );
 		int ( *vehicle_state )( void* vehicle, gtm_vehicle_state* out );
 
+		// The shell types of a vehicle, from index 0. Returns -1 when index is past the last one.
+		int ( *vehicle_shell )( void* vehicle, int index, gtm_shell* out );
+
 		// Puts the game's free camera at position, looking along yaw (0 is +z, pi/2 is +x) and pitch (positive up).
 		// Call it before the game's own camera update: GTM_BEFORE on "i_gamecam", "gamecam", "tick".
 		void ( *camera_set )( const float position[3], float yaw, float pitch );
@@ -131,6 +174,34 @@ extern "C"
 
 		// Where a ray meets the ground. Returns 0 and the far end of the ray when it meets nothing.
 		int ( *ground_hit )( const float origin[3], const float direction[3], float out[3] );
+
+		// Where a ray meets a unit or the ground, whichever is nearer: the point a player aims at.
+		// direction has length 1, skip is a unit the ray ignores. Returns the unit, or NULL for the ground.
+		void* ( *ray_hit )( const float origin[3], const float direction[3], void* skip, float out[3] );
+
+		// Sets the vertical field of view of the camera when radians is above zero: a smaller angle zooms in.
+		// Returns the value it had, so a mod can put it back.
+		float ( *camera_fov )( float radians );
+
+		// Where a point of the world is on the screen, in pixels. Returns 0 when it is behind the camera.
+		int ( *screen_point )( const float world[3], float* x, float* y );
+
+		// 2D drawing in screen pixels from the top left corner, with colours as 0xAARRGGBB.
+		// It works only while the engine draws a frame: call it from a handler of the "render" message of
+		// "i_cursor", "cursor". GTM_AFTER draws over the game's own interface.
+		void ( *draw_size )( int* width, int* height );
+		void ( *draw_text )( int x, int y, uint32_t argb, const char* text );
+		void ( *draw_line )( float x0, float y0, float x1, float y1, float width, uint32_t argb );
+
+		// Gives one soldier on foot to the player: soldier_input moves him, and his AI chooses no target.
+		// He obeys also when his AI would panic. Returns -1 for a soldier in a vehicle, a dead or wounded one, or NULL.
+		int ( *soldier_take )( void* soldier );
+		void ( *soldier_release )( void );
+
+		// The soldier the player has, or NULL: also after the game removed him, so ask before each use of the pointer.
+		void* ( *soldier_taken )( void );
+		void ( *soldier_input )( const gtm_soldier_input* input );
+		int ( *soldier_state )( void* soldier, gtm_soldier_state* out );
 	} gtm_api;
 
 	// Called once on the game's main thread after the engine has started. Return 0 to stay loaded.

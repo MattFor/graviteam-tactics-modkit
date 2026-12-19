@@ -20,6 +20,12 @@ on Linux `GT_PROTON`) when it finds the wrong one.
 `run` uses a copy of your profile (`users/profiles/modtest`), so a test never changes your own saves. Save a quick
 battle in the game once: `run` starts that one.
 
+`run` never opens the game's menu. A battle that starts from the menu runs on your own profile, and it replaces the
+saved battle and the autosave there.
+
+`stop` ends the game without a normal exit. The game then keeps the engine log of that run as
+`out/common_engine_crash_*.log`. These files do not show a crash.
+
 A battle starts in its deployment phase. `gtctl cmd control do_pause` ends the deployment, and a second call starts
 the clock.
 

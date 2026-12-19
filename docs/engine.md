@@ -17,19 +17,24 @@ loader writes one line to `modkit/modkit.log` and does nothing more. The game th
 
 ## Libraries
 
-The game's code is in `bin/rel/x64/*.codelib`. Each is a Windows DLL. The modkit uses five of them:
+The game's code is in `bin/rel/x64/*.codelib`. Each is a Windows DLL. The modkit uses eight of them:
 
-| Library       | Holds                                      |
-|---------------|--------------------------------------------|
-| `base_main`   | The window message pump of the main thread |
-| `base_shell`  | The object manager                         |
-| `basic_input` | Keyboard and mouse                         |
-| `basic_game`  | The camera                                 |
-| `adv_physic`  | Vehicles and their weapons                 |
+| Library        | Holds                                      |
+|----------------|--------------------------------------------|
+| `base_main`    | The window message pump of the main thread |
+| `base_shell`   | The object manager                         |
+| `basic_input`  | Keyboard and mouse                         |
+| `basic_game`   | The camera                                 |
+| `basic_render` | 2D text and lines                          |
+| `basic_physic` | Shells in flight                           |
+| `adv_physic`   | Vehicles, soldiers and their weapons       |
+| `adv_game`     | The flight tables of each weapon and shell |
 
-The other eleven are not explored yet. Their names say what to expect: `adv_game`, `adv_interf`, `adv_opgame`,
-`adv_qbattle`, `adv_render`, `base_encycl`, `base_updater`, `basic_physic`, `basic_render`, `basic_sound`,
-`basic_steam`.
+The other eight are not explored yet. Their names say what to expect: `adv_interf`, `adv_opgame`, `adv_qbattle`,
+`adv_render`, `base_encycl`, `base_updater`, `basic_sound`, `basic_steam`.
+
+The game is a set of programs in `root/programs.flatdata`. Steam starts `opgame`, the menu and the operational map.
+A battle is `tacgame`. Each change of program is a new process, so the loader starts again in each one.
 
 The loader is a `dinput8.dll` in the game folder. `basic_input` imports one function from that DLL, so Windows and
 Wine load the loader, and it passes the call on to the system's DLL. It then replaces `PeekMessageA` in the import
@@ -77,11 +82,34 @@ speed, side, the driver's controls, turrets, weapons and shells.
 - The gunner AI aims and fires through two slots of the vehicle's vtable. The loader guards both for the player's
   vehicle and calls the original aim function with the player's target.
 - The crew loads a shell only on request, and one round uses the request up.
+- A shell leaves along the barrel's axis. The gunner AI allows for its drop, and the loader does the same:
+  `i_weapons:weapons` gives the flight time to a point from its tables, and the shell falls
+  `0.5 * drop * time * time`. The drop factor is a field of the shell type: 8 for the Sherman's AP round, where
+  gravity alone gives 9.8.
+- `i_shellphys` creates each shell and bullet with a start point, a direction and a speed.
+
+A soldier thinks in every simulation step while he is on foot: a state machine chooses where he goes, his pose and
+his gait. The loader hooks the one call to it.
+
+- Before it, the loader writes orders in the form the game's own code uses. They are a point to go to, an aim
+  vector, a pause of his target choice and shots to fire. Each runs out within a second, so the AI has him back
+  when the mod stops.
+- After it, the loader changes the pose and gait bits the think chose: stay or lie, move or fast.
+- Fire near a soldier raises his suppression. Above 1 he lies in panic and follows no order. The loader holds it at
+  0 for the player's soldier.
+- A soldier in a vehicle, wounded or in a scripted move is left alone.
+- His weapons and shell types have the same form as a vehicle's. Index 0 is his firearm; grenades are separate.
+
+## Drawing
+
+`i_simplefont:simplefont` draws text and `i_lines2d:lines2d` draws lines, both in screen pixels. They work only while
+the engine draws a frame. The `render` message of `i_cursor:cursor` is such a moment, late in the frame.
 
 ## Camera
 
 `i_gamecam:gamecam` is the camera. Its free mode has a position, a yaw and a pitch, and the game keeps the eye a set
-height above the ground. `camera_set` writes all four before the camera's own `tick`.
+height above the ground. `camera_set` writes all four before the camera's own `tick`. The vertical field of view is
+one float, and the game leaves a new value alone: `camera_fov` zooms with it.
 
 ## Data files
 

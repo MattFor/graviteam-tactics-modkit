@@ -35,9 +35,21 @@ namespace
 		mk::vehicle_taken,
 		mk::vehicle_input,
 		mk::vehicle_state,
+		mk::vehicle_shell,
 		mk::camera_set,
 		mk::camera_get,
 		mk::ground_hit,
+		mk::ray_hit,
+		mk::camera_fov,
+		mk::screen_point,
+		mk::draw_size,
+		mk::draw_text,
+		mk::draw_line,
+		mk::soldier_take,
+		mk::soldier_release,
+		mk::soldier_taken,
+		mk::soldier_input,
+		mk::soldier_state,
 	};
 
 	void load_mods()

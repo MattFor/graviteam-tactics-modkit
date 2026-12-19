@@ -53,7 +53,21 @@ namespace mk
 	void*       vehicle_taken();
 	void        vehicle_input( const gtm_vehicle_input* input );
 	int         vehicle_state( void* vehicle, gtm_vehicle_state* out );
+	int         vehicle_shell( void* vehicle, int index, gtm_shell* out );
 	void        camera_set( const float position[3], float yaw, float pitch );
 	int         camera_get( float position[3], float forward[3] );
 	int         ground_hit( const float origin[3], const float direction[3], float out[3] );
+	void*       ray_hit( const float origin[3], const float direction[3], void* skip, float out[3] );
+	float       camera_fov( float radians );
+	int         screen_point( const float world[3], float* x, float* y );
+	int         soldier_take( void* soldier );
+	void        soldier_release();
+	void*       soldier_taken();
+	void        soldier_input( const gtm_soldier_input* input );
+	int         soldier_state( void* soldier, gtm_soldier_state* out );
+
+	// draw.cpp
+	void draw_size( int* width, int* height );
+	void draw_text( int x, int y, uint32_t argb, const char* text );
+	void draw_line( float x0, float y0, float x1, float y1, float width, uint32_t argb );
 } // namespace mk

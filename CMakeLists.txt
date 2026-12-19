@@ -13,7 +13,7 @@ add_compile_options(-Wall -Wextra -fno-exceptions -fno-rtti)
 # no runtime DLLs: a mod must load in a game folder that has none of them
 add_link_options(-static -Wl,--enable-stdcall-fixup)
 
-add_library(dinput8 SHARED loader/main.cpp loader/engine.cpp loader/console.cpp loader/input.cpp loader/game.cpp loader/dinput8.def)
+add_library(dinput8 SHARED loader/main.cpp loader/engine.cpp loader/console.cpp loader/input.cpp loader/game.cpp loader/draw.cpp loader/dinput8.def)
 target_include_directories(dinput8 PRIVATE include)
 target_compile_definitions(dinput8 PRIVATE GTM_VERSION="${PROJECT_VERSION}")
 

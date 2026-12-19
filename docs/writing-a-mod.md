@@ -20,18 +20,21 @@ Link with `-static`: the game folder has no MinGW runtime DLLs.
 
 ## What a mod can do
 
-| Task                               | Functions                                                              |
-|------------------------------------|------------------------------------------------------------------------|
-| Run code each frame or on an event | `on_message`: before or after any message handler of any engine object |
-| Find engine objects                | `find`, `module`                                                       |
-| Read the keyboard and the mouse    | `key_down`, `key_pressed`, `mouse_delta`                               |
-| Take keys away from the game       | `capture_key`                                                          |
-| Press the game's own controls      | `control`                                                              |
-| Work with units                    | `selected`, `select`, `vehicle_of`, `unit_name`, `unit_is_players`     |
-| Drive a vehicle                    | `vehicle_take`, `vehicle_input`, `vehicle_state`, `vehicle_release`    |
-| Move the camera                    | `camera_set`, `camera_get`, `ground_hit`                               |
-| Change engine code                 | `hook_call`, `hook_vtable`                                             |
-| Talk to a shell                    | `log`, `add_command`                                                   |
+| Task                               | Functions                                                                            |
+|------------------------------------|--------------------------------------------------------------------------------------|
+| Run code each frame or on an event | `on_message`: before or after any message handler of any engine object               |
+| Find engine objects                | `find`, `module`                                                                     |
+| Read the keyboard and the mouse    | `key_down`, `key_pressed`, `mouse_delta`                                             |
+| Take keys away from the game       | `capture_key`                                                                        |
+| Press the game's own controls      | `control`                                                                            |
+| Work with units                    | `selected`, `select`, `vehicle_of`, `unit_name`, `unit_is_players`                   |
+| Drive a vehicle                    | `vehicle_take`, `vehicle_input`, `vehicle_state`, `vehicle_shell`, `vehicle_release` |
+| Move a soldier on foot             | `soldier_take`, `soldier_input`, `soldier_state`, `soldier_release`                  |
+| Move the camera                    | `camera_set`, `camera_get`, `camera_fov`                                             |
+| Find what the player aims at       | `ray_hit`, `ground_hit`, `screen_point`                                              |
+| Draw text and lines on the screen  | `draw_text`, `draw_line`, `draw_size`                                                |
+| Change engine code                 | `hook_call`, `hook_vtable`                                                           |
+| Talk to a shell                    | `log`, `add_command`                                                                 |
 
 `mods/example` is 50 lines. `mods/direct-control` uses most of the table.
 
@@ -41,7 +44,9 @@ Link with `-static`: the game folder has no MinGW runtime DLLs.
 - Return 0 from `gtm_mod_init` to stay loaded. Compare `api->version` with `GTM_API_VERSION` first.
 - Do nothing in `DllMain` but read your own settings.
 - The engine makes its objects when a battle loads and frees them when it ends. Do not keep an object pointer from
-  one frame to the next: call `find` again, or `vehicle_taken` for the player's vehicle.
+  one frame to the next: call `find` again, or `vehicle_taken` and `soldier_taken` for the player's unit.
+- Draw only in a handler of the `render` message of `i_cursor:cursor`. With `GTM_AFTER` the drawing lies over the
+  game's own interface.
 - A hook that you set with `on_message` stays through this. The loader installs it again each time the object
   appears.
 - The game's "tick" messages carry the frame time as a float at `message + 0x10`, in seconds of game time.
