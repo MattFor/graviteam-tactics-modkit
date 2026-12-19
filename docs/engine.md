@@ -137,7 +137,7 @@ When the game updates, the loader turns itself off. To bring it back:
 3. Find each address of `build.h` again. `tools/gtre fn LIBRARY /REGEX` finds a function by a string or a constant
    that it uses. An object that grew moves every field after the new one. A virtual function can move to another
    slot. The compiler can copy a call into more than one place: list each copy in `techn_drive_calls` and
-   `human_think_calls`. Raise `unit_size` when a field moves past it.
+   `human_think_calls`. `techn_size` and `human_size` are the sizes the game allocates for a vehicle and a soldier.
 4. Check each one in the running game before any code writes to it: `read` the field and compare it with what the
    screen shows. A name or a count next to a field is a good check that the address is right.
 5. Run `tests/loader`, then the battle test of each mod. They need a saved quick battle.

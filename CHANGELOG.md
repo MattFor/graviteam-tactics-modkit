@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- This release fits only the new game build. Keep 1.0.1 for Mius-Front until Steam updates it.
+
 ### Fixed
 
 - The loader works with the Tunisia 1943 update of 19 December 2026. Since that update, mods did not load.

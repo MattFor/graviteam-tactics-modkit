@@ -498,7 +498,7 @@ void mk::vehicle_input( const gtm_vehicle_input* in )
 
 int mk::vehicle_state( void* v, gtm_vehicle_state* out )
 {
-	if ( !v || !readable( v, build::unit_size ) )
+	if ( !v || !readable( v, build::techn_size ) )
 	{
 		return -1;
 	}
@@ -547,7 +547,7 @@ int mk::vehicle_state( void* v, gtm_vehicle_state* out )
 
 int mk::vehicle_shell( void* v, int index, gtm_shell* out )
 {
-	if ( !v || !readable( v, build::unit_size ) || index < 0 || ( uint32_t )index >= at<uint32_t>( v, build::techn_shells + 0xc ) )
+	if ( !v || !readable( v, build::techn_size ) || index < 0 || ( uint32_t )index >= at<uint32_t>( v, build::techn_shells + 0xc ) )
 	{
 		return -1;
 	}
@@ -592,7 +592,7 @@ void mk::soldier_input( const gtm_soldier_input* in )
 
 int mk::soldier_state( void* h, gtm_soldier_state* out )
 {
-	if ( !h || !readable( h, build::unit_size ) || !slot<char ( * )( void* )>( h, build::unit_vt_is_human )( h ) )
+	if ( !h || !readable( h, build::human_size ) || !slot<char ( * )( void* )>( h, build::unit_vt_is_human )( h ) )
 	{
 		return -1;
 	}

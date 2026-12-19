@@ -89,7 +89,8 @@ namespace build
 	inline constexpr uintptr_t unit_velocity    = 0x1e0;  // float[3], m/s
 	inline constexpr uintptr_t unit_forward     = 0x270;  // float[3]; +0x260 is up, +0x280 right
 	inline constexpr uintptr_t unit_side        = 0x820;  // u32
-	inline constexpr uintptr_t unit_size        = 0x4300; // bytes the loader reads at most: past human_turning
+	inline constexpr uintptr_t techn_size       = 0x3ff0; // bytes the game allocates for an i_techn
+	inline constexpr uintptr_t human_size       = 0x5070; // and for an i_human
 
 	// i_techn: what the driver writes each simulation step and the physics reads after it
 	inline constexpr uintptr_t techn_drive_calls[]  = { 0x149247, 0x149275 }; // adv_physic: each "call ai_drive( techn, dt )" in the techn step
