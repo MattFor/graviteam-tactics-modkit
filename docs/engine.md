@@ -1,0 +1,110 @@
+# Engine
+
+What the modkit knows about GRAVITECH3, the engine of Graviteam Tactics. All of it comes from reverse engineering,
+and each fact here was confirmed in the running game with the [console](console.md).
+
+## Game builds
+
+The loader fits one build of the game:
+
+| Game                            | Engine          | Build                                |
+|---------------------------------|-----------------|--------------------------------------|
+| Graviteam Tactics: Tunisia 1943 | GRAVITECH3 6.02 | `Nov 21 2026 16:21:40 final release` |
+
+The game writes its build to `out/common_engine.log` at each start. `loader/build.h` holds the link time stamp and
+the size of each game library, with every address and offset that the loader uses. When one library differs, the
+loader writes one line to `modkit/modkit.log` and does nothing more. The game then runs without mods.
+
+## Libraries
+
+The game's code is in `bin/rel/x64/*.codelib`. Each is a Windows DLL. The modkit uses five of them:
+
+| Library       | Holds                                      |
+|---------------|--------------------------------------------|
+| `base_main`   | The window message pump of the main thread |
+| `base_shell`  | The object manager                         |
+| `basic_input` | Keyboard and mouse                         |
+| `basic_game`  | The camera                                 |
+| `adv_physic`  | Vehicles and their weapons                 |
+
+The other eleven are not explored yet. Their names say what to expect: `adv_game`, `adv_interf`, `adv_opgame`,
+`adv_qbattle`, `adv_render`, `base_encycl`, `base_updater`, `basic_physic`, `basic_render`, `basic_sound`,
+`basic_steam`.
+
+The loader is a `dinput8.dll` in the game folder. `basic_input` imports one function from that DLL, so Windows and
+Wine load the loader, and it passes the call on to the system's DLL. It then replaces `PeekMessageA` in the import
+table of `base_main`. That gives it a call on the main thread once a frame.
+
+## Objects and messages
+
+One object manager owns every engine object. An object has a class and an instance name, written `class:instance`:
+`i_gamecam:gamecam`, `i_select:select`, `i_techn:tec_18882221`.
+
+- `objects`, `messages` and `links` of the console list them, their handlers and their pointers to each other.
+- Objects talk through named messages. The manager sends `tick` to most objects once a frame.
+- Each object has a table of handlers by message name. The manager also keeps a flat list of object and handler
+  pairs for the messages of a frame. A message hook must replace the handler in both.
+
+| Where                    | Offset                                                                               |
+|--------------------------|--------------------------------------------------------------------------------------|
+| The manager              | A pointer at `base_shell+0xcb448`                                                    |
+| Find an object           | Manager vtable `+0x48`: `find(manager, const char* key[2])`                          |
+| Object name              | `+0x08`, `char[0x40]`                                                                |
+| Handlers and their names | `+0x80` and `+0x98`, count at `+0x8c`                                                |
+| Links to other objects   | `+0xe0`, 0x30 bytes each (class, instance, address of the pointer), count at `+0xe8` |
+| Message name             | `message + 0x08`                                                                     |
+
+## Input
+
+1. `i_input:input` gets each window message in a `winmes` message. It makes a record for a key or a button.
+2. It sends the records to `i_proxy:proxy` in a `setinput` message.
+3. `i_redef:redef` maps a record to a control name such as `do_pause`, from the key table in
+   `data/common/shared/config/proxy_temp.cfgpack`.
+4. `i_user:user` gets the record and the control name.
+
+The loader filters `setinput` to hide keys from the game, and reads raw mouse movement from `winmes`. `gtdata config`
+prints the key table.
+
+## Units
+
+A vehicle or a gun is an `i_techn` object, a soldier an `i_human`. `loader/build.h` has the offsets for position,
+speed, side, the driver's controls, turrets, weapons and shells.
+
+- The driver AI of a vehicle writes steering, levers, gas, clutch and brake in each simulation step. The physics
+  reads them after it. The loader hooks the one call to the driver AI and writes the player's values after it.
+- The gearbox stays with the engine: it shifts by itself from the direction and the gas.
+- Turrets ("heads"), weapons, shell types and crew places are arrays behind pointers in the vehicle.
+- The gunner AI aims and fires through two slots of the vehicle's vtable. The loader guards both for the player's
+  vehicle and calls the original aim function with the player's target.
+- The crew loads a shell only on request, and one round uses the request up.
+
+## Camera
+
+`i_gamecam:gamecam` is the camera. Its free mode has a position, a yaw and a pitch, and the game keeps the eye a set
+height above the ground. `camera_set` writes all four before the camera's own `tick`.
+
+## Data files
+
+| File                          | Format                                                                     | Tool                         |
+|-------------------------------|----------------------------------------------------------------------------|------------------------------|
+| `*.flatdata`                  | A pack: `AZP3`, a file count, then a table of 0x80 bytes a file at the end | `gtdata ls`, `gtdata unpack` |
+| `*.cfgpack`, configs in packs | A compiled config: `AZCF`, sections of named values or table rows          | `gtdata config`              |
+| `*.codelib`                   | Windows DLLs                                                               | `gtre decompile`             |
+
+`gtdata` reads text as code page 1251.
+
+## A new game build
+
+When the game updates, the loader turns itself off. To bring it back:
+
+1. Read the new time stamps and sizes: `objdump -p FILE.codelib | grep -E 'Time/Date|SizeOfImage'`. Put them in
+   `libraries[]` of `loader/build.h`.
+2. Decompile the libraries that changed: `tools/gtre decompile adv_physic basic_game`. It needs Ghidra.
+3. Find each address of `build.h` again. `tools/gtre fn LIBRARY /REGEX` finds a function by a string or a constant
+   that it uses. Most offsets inside objects keep their value from build to build.
+4. Check each one in the running game before any code writes to it: `read` the field and compare it with what the
+   screen shows. A name or a count next to a field is a good check that the address is right.
+5. Run `tests/direct-control`. It needs a saved quick battle with a tank on the player's side.
+
+The decompiled listings are made from the game's files. They stay in `~/.cache/graviteam-tactics-modkit`, outside
+the repository.

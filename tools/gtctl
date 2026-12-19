@@ -1,0 +1,244 @@
+#!/usr/bin/env python3
+"""Drive Graviteam Tactics: Tunisia 1943 with the modkit from a shell.
+
+gtctl path                 print the game folder
+gtctl run [-p PROFILE]     start the saved battle without a window (Linux: gamescope and Proton)
+gtctl cmd COMMAND...       run one console command in the game, print the answer
+gtctl wait REGEX [-t SECS] wait for a line in modkit.log (--engine: the game's own log)
+gtctl shot FILE.png        screenshot of the game started by run
+gtctl stop                 stop the game started by run
+"""
+
+import argparse
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+APP = "549080"
+RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp"))
+PID_FILE = RUNTIME / "gtctl.pid"
+SINK = "gtctl_silent"
+
+
+def steam_libraries():
+	roots = [
+		Path.home() / ".local/share/Steam",
+		Path.home() / ".steam/steam",
+		Path.home() / ".var/app/com.valvesoftware.Steam/.local/share/Steam",
+		Path("C:/Program Files (x86)/Steam"),
+	]
+	for root in roots:
+		index = root / "steamapps/libraryfolders.vdf"
+		if index.is_file():
+			paths = re.findall(r'"path"\s+"([^"]+)"', index.read_text(errors="replace"))
+			return root, [Path(p.replace("\\\\", "\\")) / "steamapps" for p in paths]
+	sys.exit("gtctl: no Steam library found; set GT_GAME_DIR")
+
+
+def app_dir(app):
+	"""Install folder of a Steam app, from its manifest."""
+	for apps in steam_libraries()[1]:
+		manifest = apps / f"appmanifest_{app}.acf"
+		if manifest.is_file():
+			return apps / "common" / re.search(r'"installdir"\s+"([^"]+)"', manifest.read_text(errors="replace")).group(1)
+	return None
+
+
+def game_dir():
+	path = Path(os.environ["GT_GAME_DIR"]) if "GT_GAME_DIR" in os.environ else app_dir(APP)
+	if not path or not (path / "starter_x64.exe").is_file():
+		sys.exit("gtctl: game not found; set GT_GAME_DIR to the folder that holds starter_x64.exe")
+	return path
+
+
+def follow(log, pattern, timeout, start=0):
+	"""Yield the lines of log from byte start until one matches pattern. Exit 124 on timeout."""
+	deadline = time.monotonic() + timeout
+	rest = b""
+	while time.monotonic() < deadline:
+		if log.is_file() and log.stat().st_size < start:  # the game started again and cut its log
+			start = 0
+		if log.is_file() and log.stat().st_size > start:
+			with open(log, "rb") as f:
+				f.seek(start)
+				chunk = f.read()
+			start += len(chunk)
+			*lines, rest = (rest + chunk).split(b"\n")
+			for raw in lines:
+				line = raw.decode("cp1251", "replace").rstrip("\r")
+				yield line
+				if pattern.search(line):
+					return
+		time.sleep(0.05)
+	sys.exit(124)
+
+
+def cmd(args):
+	kit = game_dir() / "modkit"
+	log, pending = kit / "modkit.log", kit / "command.txt"
+	ident = f"c{os.getpid()}x{int(time.time() * 1000) % 100000}"
+	start = log.stat().st_size if log.is_file() else 0
+	deadline = time.monotonic() + args.timeout
+	while pending.exists():  # the game has not taken the last command yet
+		if time.monotonic() > deadline:
+			sys.exit("gtctl: the game does not read commands (not running, or the modkit is off)")
+		time.sleep(0.05)
+	tmp = kit / "command.tmp"
+	tmp.write_text(f"{ident} {' '.join(args.command)}\n")
+	tmp.replace(pending)
+	tag, failed = f"[{ident}] ", False
+	for line in follow(log, re.compile(re.escape(tag) + "done$"), args.timeout, start):
+		text = line.partition(tag)[2]
+		if tag in line and text != "done" and not text.startswith("> "):
+			print(text)
+			failed |= text.startswith("error:")
+	return int(failed)
+
+
+def wait(args):
+	game = game_dir()
+	log = game / "out/common_engine.log" if args.engine else game / "modkit/modkit.log"
+	start = 0 if args.all or not log.is_file() else log.stat().st_size
+	print(["", *follow(log, re.compile(args.regex), args.timeout, start)][-1])
+	return 0
+
+
+def proton():
+	"""The Proton build and the Steam runtime it needs, as a command prefix."""
+	tool = Path(os.environ["GT_PROTON"]) if "GT_PROTON" in os.environ else None
+	if not tool:
+		found = [
+			apps / "common" / d for apps in steam_libraries()[1] if (apps / "common").is_dir() for d in os.listdir(apps / "common") if d.startswith("Proton")
+		]
+		found = [p for p in found if (p / "proton").is_file()]
+		if not found:
+			sys.exit("gtctl: no Proton found; set GT_PROTON to its folder")
+		tool = max(found, key=lambda p: ("Experimental" in p.name, p.name))
+	needs = re.search(r'"require_tool_appid"\s+"(\d+)"', (tool / "toolmanifest.vdf").read_text())
+	runtime = app_dir(needs.group(1)) if needs else None
+	return ([str(runtime / "run"), "--"] if runtime else []) + [str(tool / "proton"), "run"]
+
+
+def run(args):
+	game = game_dir()
+	if sys.platform == "win32":
+		subprocess.Popen([str(game / "starter_x64.exe"), *program(args)], cwd=game)
+		return 0
+	if PID_FILE.exists():
+		sys.exit("gtctl: a game is running; gtctl stop first")
+	profile = game / "users/profiles" / args.profile
+	if not profile.is_dir():  # a copy: the real profile is synced by Steam Cloud
+		shutil.copytree(game / "users/profiles/cloud", profile)
+	steam, libraries = steam_libraries()
+	library = next(apps for apps in libraries if (apps / f"appmanifest_{APP}.acf").is_file())
+	env = dict(os.environ)
+	sink = ""
+	if shutil.which("pactl"):  # the game must not play on the speakers
+		if SINK not in subprocess.run(["pactl", "list", "short", "sinks"], capture_output=True, text=True, check=False).stdout:
+			made = subprocess.run(["pactl", "load-module", "module-null-sink", f"sink_name={SINK}"], capture_output=True, text=True, check=False)
+			sink = made.stdout.strip()
+		env["PULSE_SINK"] = SINK
+	env.update(
+		STEAM_COMPAT_CLIENT_INSTALL_PATH=str(steam),
+		STEAM_COMPAT_DATA_PATH=str(library / "compatdata" / APP),
+		STEAM_COMPAT_INSTALL_PATH=str(game),
+		STEAM_COMPAT_LIBRARY_PATHS=str(library),
+		PRESSURE_VESSEL_FILESYSTEMS_RW=str(library.parent),
+		SteamAppId=APP,
+		SteamGameId=APP,
+		ENABLE_GAMESCOPE_WSI="0",  # the gamescope layer crashes on some NVIDIA drivers
+	)
+	env.setdefault("WINEDLLOVERRIDES", "dinput8=n,b")  # Wine takes its own dinput8 unless told to try the game folder first
+	width, height = args.size.split("x")
+	command = ["gamescope", "--backend", "headless", "-W", width, "-H", height, "-w", width, "-h", height, "--"]
+	command += [*proton(), str(game / "starter_x64.exe"), *program(args)]
+	if (game / "modkit").is_dir():
+		(game / "modkit" / "modkit.log").write_bytes(b"")  # wait and cmd read this run's lines only
+	with open(game / "modkit" / "run.log", "wb") if (game / "modkit").is_dir() else open(os.devnull, "wb") as out:
+		child = subprocess.Popen(command, cwd=game, env=env, stdout=out, stderr=out, start_new_session=True)
+	PID_FILE.write_text(f"{child.pid} {sink}")
+	print(f"started, pid {child.pid}")
+	return 0
+
+
+def program(args):
+	"""The starter's arguments for the tactical battle saved last."""
+	return [
+		"root\\programs\\tacgame.progpack,",
+		"data\\common\\shared\\config\\tacgame_image.cfgpack,",
+		"users\\profiles,",
+		f"{args.profile},",
+		"*:*,",
+		"0,",
+		"1",
+	]
+
+
+def gamescope_env():
+	return dict(os.environ, GAMESCOPE_WAYLAND_DISPLAY="gamescope-0")
+
+
+def shot(args):
+	target = Path(args.file).resolve()
+	target.unlink(missing_ok=True)
+	subprocess.run(["gamescopectl", "screenshot", str(target)], env=gamescope_env(), capture_output=True, check=False)
+	deadline = time.monotonic() + 10
+	while time.monotonic() < deadline:
+		if target.is_file() and target.stat().st_size:
+			time.sleep(0.2)
+			return 0
+		time.sleep(0.1)
+	sys.exit("gtctl: no screenshot (is the game running under gtctl run?)")
+
+
+def stop(_args):
+	if not PID_FILE.exists():
+		return 0
+	pid, _, sink = PID_FILE.read_text().partition(" ")
+	PID_FILE.unlink()
+	try:
+		os.killpg(int(pid), signal.SIGTERM)
+		for _ in range(100):
+			os.killpg(int(pid), 0)
+			time.sleep(0.1)
+		os.killpg(int(pid), signal.SIGKILL)
+	except ProcessLookupError:
+		pass
+	if sink:  # the null sink that run made
+		subprocess.run(["pactl", "unload-module", sink], capture_output=True, check=False)
+	return 0
+
+
+def main():
+	parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+	sub = parser.add_subparsers(dest="verb", required=True)
+	sub.add_parser("path").set_defaults(fn=lambda _: print(game_dir()) or 0)
+	p = sub.add_parser("run")
+	p.add_argument("-p", "--profile", default="modtest")
+	p.add_argument("--size", default="1600x900")
+	p.set_defaults(fn=run)
+	p = sub.add_parser("cmd")
+	p.add_argument("command", nargs="+")
+	p.add_argument("-t", "--timeout", type=float, default=10)
+	p.set_defaults(fn=cmd)
+	p = sub.add_parser("wait")
+	p.add_argument("regex")
+	p.add_argument("-t", "--timeout", type=float, default=120)
+	p.add_argument("--engine", action="store_true")
+	p.add_argument("--all", action="store_true", help="search the log from its start, not only new lines")
+	p.set_defaults(fn=wait)
+	p = sub.add_parser("shot")
+	p.add_argument("file")
+	p.set_defaults(fn=shot)
+	sub.add_parser("stop").set_defaults(fn=stop)
+	args = parser.parse_args()
+	sys.exit(args.fn(args))
+
+
+if __name__ == "__main__":
+	main()

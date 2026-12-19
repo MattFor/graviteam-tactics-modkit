@@ -1,0 +1,80 @@
+#!/bin/sh
+# Plays the saved battle without a window and checks that Direct Control drives, aims and fires a tank.
+# Needs the modkit installed in the game folder. Usage: tests/direct-control [SCREENSHOT.png]
+set -eu
+gt="$(dirname "$0")/../tools/gtctl"
+shot="${1:-}"
+trap '"$gt" stop' EXIT
+
+field() { "$gt" cmd direct-control state "$unit" | tr ' ' '\n' | grep -A"${2:-1}" -x "$1" | tail -n +2 | tr '\n' ' '; }
+pause() { "$gt" wait 'never matches' -t "$1" >/dev/null 2>&1 || true; }
+check() { if awk "BEGIN { exit !($2) }"; then echo "ok   $1"; else
+    echo "FAIL $1: $2"
+    failed=1
+fi; }
+failed=0
+
+"$gt" stop
+"$gt" run >/dev/null
+"$gt" wait --engine 'Load time [0-9.]+ seconds' -t 300 >/dev/null
+"$gt" wait --all 'mod direct-control.dll: loaded' -t 60 >/dev/null
+"$gt" cmd control do_pause >/dev/null # finish the deployment
+pause 6
+"$gt" cmd control do_pause >/dev/null # start the battle
+pause 2
+unit=$("$gt" cmd objects i_techn:tec_ | head -1 | cut -d' ' -f1 | cut -d: -f2)
+"$gt" cmd direct-control take "$unit" >/dev/null
+echo "driving $unit"
+
+# shellcheck disable=SC2046 # three numbers, split on purpose
+set -- $(field pos 3)
+x0=$1 z0=$3
+taken_at=$(field heading)
+"$gt" cmd key 0x57 down >/dev/null # W
+pause 8
+# shellcheck disable=SC2046
+set -- $(field pos 3)
+check "W drives forward ($(field speed) m/s, gear $(field gear))" "sqrt(($1 - $x0)^2 + ($3 - $z0)^2) > 15"
+
+h0=$(field heading)
+"$gt" cmd key 0x44 down >/dev/null # D
+pause 3
+"$gt" cmd key 0x44 up >/dev/null
+"$gt" cmd key 0x57 up >/dev/null
+h1=$(field heading)
+check "D turns right" "sin($h1 - $h0) > 0.3"
+
+"$gt" cmd mouse 400 -30 >/dev/null # the camera turns one radian to the right and a little up
+pause 10
+check "the turret follows the camera" "sin($(field turret) + $(field heading) - $taken_at - 1.0) ^ 2 < 0.02"
+
+check "the crew loaded the gun" "$(field loaded) == 1"
+"$gt" cmd key 1 down >/dev/null # left mouse button
+pause 0.2
+[ -n "$shot" ] && "$gt" shot "$shot"
+"$gt" cmd key 1 up >/dev/null
+check "the left button fires the main gun" "$(field shots) == 1 && $(field loaded) == 0"
+
+tries=0
+until [ "$(field loaded)" = "1 " ] || [ $tries = 30 ]; do
+    pause 2
+    tries=$((tries + 1))
+done
+"$gt" cmd key 1 down >/dev/null
+pause 0.5
+"$gt" cmd key 1 up >/dev/null
+check "the crew loads the next round and it fires" "$(field shots) == 2"
+
+"$gt" cmd key 0x53 down >/dev/null # S
+pause 5
+check "S drives in reverse" "$(field speed) < -1 && $(field gear) < 0"
+"$gt" cmd key 0x53 up >/dev/null
+"$gt" cmd key 0x20 down >/dev/null # Space
+pause 2
+"$gt" cmd key 0x20 up >/dev/null
+check "Space stops the tank" "($(field speed)) ^ 2 < 0.01"
+
+"$gt" cmd key 0xdc >/dev/null # the backslash key
+pause 1
+check "the toggle key gives the tank back" "$(field taken) == 0"
+exit $failed

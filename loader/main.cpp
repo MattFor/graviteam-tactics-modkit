@@ -1,0 +1,217 @@
+// The loader is a stand-in dinput8.dll: the game imports it, so Windows loads it with the game.
+#include "modkit.h"
+
+#include <cstdarg>
+#include <cstdio>
+#include <cstring>
+
+namespace
+{
+	HMODULE self;
+	FILE*   log_file;
+	char    base_dir[MAX_PATH];
+
+	const gtm_api api = {
+		GTM_API_VERSION,
+		mk::log,
+		mk::module,
+		mk::find,
+		mk::on_message,
+		mk::add_command,
+		mk::key_down,
+		mk::capture_key,
+		mk::control,
+		mk::hook_call,
+		mk::hook_vtable,
+		mk::mouse_delta,
+		mk::key_pressed,
+		mk::selected,
+		mk::select,
+		mk::vehicle_of,
+		mk::unit_name,
+		mk::unit_is_players,
+		mk::vehicle_take,
+		mk::vehicle_release,
+		mk::vehicle_taken,
+		mk::vehicle_input,
+		mk::vehicle_state,
+		mk::camera_set,
+		mk::camera_get,
+		mk::ground_hit,
+	};
+
+	void load_mods()
+	{
+		char pattern[MAX_PATH];
+		snprintf( pattern, sizeof pattern, "%s\\mods\\*.dll", base_dir );
+		WIN32_FIND_DATAA entry;
+		HANDLE           search = FindFirstFileA( pattern, &entry );
+		if ( search == INVALID_HANDLE_VALUE )
+		{
+			mk::log( "no mods in %s\\mods", base_dir );
+			return;
+		}
+		do
+		{
+			char path[MAX_PATH];
+			snprintf( path, sizeof path, "%s\\mods\\%s", base_dir, entry.cFileName );
+			HMODULE mod  = LoadLibraryA( path );
+			auto    init = mod ? ( int ( * )( const gtm_api* ) )( void* )GetProcAddress( mod, "gtm_mod_init" ) : nullptr;
+			if ( !init )
+			{
+				mk::log( "mod %s: %s", entry.cFileName, mod ? "no gtm_mod_init export" : "cannot load" );
+				continue;
+			}
+			mk::log( "mod %s: %s", entry.cFileName, init( &api ) ? "refused to start" : "loaded" );
+		} while ( FindNextFileA( search, &entry ) );
+		FindClose( search );
+	}
+
+	// Runs on the game's main thread, at least once per frame.
+	void pump()
+	{
+		static bool      started;
+		static ULONGLONG next;
+		if ( !mk::engine_ready() )
+		{
+			return;
+		}
+		if ( !started )
+		{
+			started = true;
+			mk::console_init();
+			mk::input_init();
+			load_mods();
+		}
+		ULONGLONG now = GetTickCount64();
+		if ( now < next )
+		{
+			return;
+		}
+		next = now + 100;
+		mk::hooks_refresh();
+		mk::console_poll();
+	}
+
+	BOOL WINAPI hook_peek( MSG* msg, HWND wnd, UINT first, UINT last, UINT remove )
+	{
+		pump();
+		return PeekMessageA( msg, wnd, first, last, remove );
+	}
+
+	DWORD WINAPI init_thread( void* )
+	{
+		char exe[MAX_PATH];
+		GetModuleFileNameA( self, base_dir, sizeof base_dir );
+		GetModuleFileNameA( nullptr, exe, sizeof exe );
+		strcpy( strrchr( base_dir, '\\' ) + 1, "modkit" );
+		CreateDirectoryA( base_dir, nullptr );
+
+		char path[MAX_PATH];
+		snprintf( path, sizeof path, "%s\\modkit.log", base_dir );
+		WIN32_FILE_ATTRIBUTE_DATA info;
+		bool                      big = GetFileAttributesExA( path, GetFileExInfoStandard, &info ) && info.nFileSizeLow > ( 4u << 20 );
+		log_file                      = fopen( path, big ? "w" : "a" );
+		mk::log( "modkit %s in process %lu: %s", GTM_VERSION, GetCurrentProcessId(), GetCommandLineA() );
+
+		// base_main holds the message pump and can load after this DLL
+		for ( int i = 0; i < 1200; ++i, Sleep( 50 ) )
+		{
+			HMODULE main = GetModuleHandleA( "base_main.codelib" );
+			if ( !main )
+			{
+				continue;
+			}
+			if ( !mk::iat_patch( main, "USER32.dll", "PeekMessageA", ( void* )hook_peek ) )
+			{
+				mk::log( "base_main.codelib does not import PeekMessageA: the modkit stays off" );
+			}
+			return 0;
+		}
+		mk::log( "base_main.codelib did not load: the modkit stays off" );
+		return 0;
+	}
+} // namespace
+
+void mk::log( const char* fmt, ... )
+{
+	if ( !log_file )
+	{
+		return;
+	}
+	SYSTEMTIME now;
+	GetLocalTime( &now );
+	fprintf( log_file, "%02u:%02u:%02u.%03u ", now.wHour, now.wMinute, now.wSecond, now.wMilliseconds );
+	va_list args;
+	va_start( args, fmt );
+	vfprintf( log_file, fmt, args );
+	va_end( args );
+	fputc( '\n', log_file );
+	fflush( log_file );
+}
+
+const char* mk::dir()
+{
+	return base_dir;
+}
+
+// Points one import of mod at repl. Returns the old target, or null when mod does not import fn from dll.
+void* mk::iat_patch( HMODULE mod, const char* dll, const char* fn, void* repl )
+{
+	auto  base = ( uint8_t* )mod;
+	auto  nt   = ( IMAGE_NT_HEADERS* )( base + ( ( IMAGE_DOS_HEADER* )base )->e_lfanew );
+	auto& dir  = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
+	if ( !dir.VirtualAddress )
+	{
+		return nullptr;
+	}
+	for ( auto imp = ( IMAGE_IMPORT_DESCRIPTOR* )( base + dir.VirtualAddress ); imp->Name; ++imp )
+	{
+		if ( _stricmp( ( char* )base + imp->Name, dll ) || !imp->OriginalFirstThunk )
+		{
+			continue;
+		}
+		auto names = ( IMAGE_THUNK_DATA* )( base + imp->OriginalFirstThunk );
+		auto slots = ( IMAGE_THUNK_DATA* )( base + imp->FirstThunk );
+		for ( ; names->u1.AddressOfData; ++names, ++slots )
+		{
+			if ( IMAGE_SNAP_BY_ORDINAL( names->u1.Ordinal ) || strcmp( ( ( IMAGE_IMPORT_BY_NAME* )( base + names->u1.AddressOfData ) )->Name, fn ) )
+			{
+				continue;
+			}
+			DWORD old;
+			VirtualProtect( &slots->u1.Function, sizeof( void* ), PAGE_READWRITE, &old );
+			void* original     = ( void* )slots->u1.Function;
+			slots->u1.Function = ( ULONGLONG )repl;
+			VirtualProtect( &slots->u1.Function, sizeof( void* ), old, &old );
+			return original;
+		}
+	}
+	return nullptr;
+}
+
+extern "C" HRESULT WINAPI DirectInput8Create( HINSTANCE instance, DWORD version, const GUID& iid, void** out, void* outer )
+{
+	static HRESULT( WINAPI * real )( HINSTANCE, DWORD, const GUID&, void**, void* );
+	if ( !real )
+	{
+		char path[MAX_PATH];
+		GetSystemDirectoryA( path, sizeof path - 16 );
+		strcat( path, "\\dinput8.dll" );
+		HMODULE system = LoadLibraryA( path );
+		real           = system ? ( decltype( real ) )( void* )GetProcAddress( system, "DirectInput8Create" ) : nullptr;
+	}
+	return real ? real( instance, version, iid, out, outer ) : E_FAIL;
+}
+
+BOOL WINAPI DllMain( HINSTANCE instance, DWORD reason, void* )
+{
+	if ( reason == DLL_PROCESS_ATTACH )
+	{
+		self = instance;
+		DisableThreadLibraryCalls( instance );
+		// no work under the loader lock: the thread starts after it is released
+		CloseHandle( CreateThread( nullptr, 0, init_thread, nullptr, 0, nullptr ) );
+	}
+	return TRUE;
+}

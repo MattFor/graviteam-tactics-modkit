@@ -1,0 +1,167 @@
+// Every address and offset of the engine lives in this file. It fits one build of the game.
+#pragma once
+
+#include <cstdint>
+
+namespace build
+{
+	struct library
+	{
+		const char* name;
+		uint32_t    timestamp; // PE TimeDateStamp
+		uint32_t    image_size;
+	};
+
+	// GRAVITECH3 6.02, "Nov 21 2026 16:21:40 final release"
+	inline constexpr library libraries[] = {
+		{ "adv_game.codelib", 0x6b01a9e6, 0x24f000 },
+		{ "adv_interf.codelib", 0x6b01a989, 0xdc000 },
+		{ "adv_opgame.codelib", 0x6b01a9c5, 0x1cb000 },
+		{ "adv_physic.codelib", 0x6b01a987, 0x44c000 },
+		{ "adv_qbattle.codelib", 0x6b01a986, 0x6d000 },
+		{ "adv_render.codelib", 0x6b01a8f1, 0xe8000 },
+		{ "base_encycl.codelib", 0x6b01a8c7, 0x4d000 },
+		{ "base_main.codelib", 0x6b01a90b, 0x63000 },
+		{ "base_shell.codelib", 0x6b01a91e, 0xd9000 },
+		{ "base_updater.codelib", 0x6b01a89d, 0x43000 },
+		{ "basic_game.codelib", 0x6b01a9d3, 0x1cc000 },
+		{ "basic_input.codelib", 0x6b01a8e8, 0x2f000 },
+		{ "basic_physic.codelib", 0x6b01a94a, 0x8a000 },
+		{ "basic_render.codelib", 0x6b01a8e4, 0x122000 },
+		{ "basic_sound.codelib", 0x6b01a8a9, 0x3a000 },
+		{ "basic_steam.codelib", 0x6b01a892, 0x18000 },
+	};
+
+	// base_shell: the one object manager of the process
+	inline constexpr uintptr_t objman_global = 0xcb448;
+
+	// i_objman
+	inline constexpr uintptr_t objman_vt_find      = 0x48;   // void* find( objman, const char* key[2] )
+	inline constexpr uintptr_t objman_objects      = 0xf0;   // void** values
+	inline constexpr uintptr_t objman_object_count = 0xfc;   // u32
+	inline constexpr uintptr_t objman_pass_pairs   = 0x2498; // { void* obj; handler fn }[]
+	inline constexpr uintptr_t objman_pass_count   = 0x24a4; // u32
+
+	// every engine object
+	inline constexpr uintptr_t object_name          = 0x08; // char[0x40] "class:instance"
+	inline constexpr uintptr_t object_handlers      = 0x80; // handler[]
+	inline constexpr uintptr_t object_handler_count = 0x8c; // u32
+	inline constexpr uintptr_t object_handler_names = 0x98; // char*[]
+	inline constexpr uintptr_t object_links         = 0xe0; // link[]
+	inline constexpr uintptr_t object_link_count    = 0xe8; // u32
+	inline constexpr uintptr_t link_size            = 0x30; // { char* cls; char* inst; void** slot; ... }
+
+	// engine messages
+	inline constexpr uintptr_t message_name = 0x08; // const char*
+
+	// input: i_input turns window messages into records, i_proxy queues them, i_redef maps them to controls
+	struct input_record
+	{
+		uint32_t    code;  // keyboard: virtual key. mouse: 1 left, 2 right, 4 middle, 5, 6
+		uint32_t    flags; // record_released, 0x10000 Shift, 0x20000 Ctrl, 0x40000 Alt
+		float       value; // -1 press, +1 release
+		uint32_t    lparam;
+		const char* device; // "keyboard", "mouse", "amouse"
+		uint64_t    zero;
+	};
+	inline constexpr uint32_t  record_released  = 0x100000;
+	inline constexpr uintptr_t setinput_records = 0x18;   // input_record* in a "setinput" message
+	inline constexpr uintptr_t setinput_count   = 0x20;   // u32
+	inline constexpr uintptr_t input_key        = 0xaf50; // basic_input: void key( i_input*, u32 vk, bool down, u32 lparam )
+	inline constexpr uintptr_t input_button     = 0xb1a0; // basic_input: void button( i_input*, u32 code, bool down )
+	inline constexpr uintptr_t user_vt_dispatch = 0x18;   // i_user: void dispatch( user, input_record*, const char* control )
+	inline constexpr uintptr_t winmes_message   = 0x18;   // u32 window message in a "winmes" message
+	inline constexpr uintptr_t winmes_lparam    = 0x28;
+
+	// i_select
+	inline constexpr uintptr_t select_vt_set  = 0x50;  // void set( select, unit*, bool whole_squad, 0 )
+	inline constexpr uintptr_t select_current = 0x460; // unit*
+
+	// i_gamespec
+	inline constexpr uintptr_t gamespec_player_side = 0x260; // u32, compare with unit_side
+
+	// units: i_techn (vehicles, guns) and i_human
+	inline constexpr uintptr_t unit_vt_is_human = 0xd0;
+	inline constexpr uintptr_t unit_vt_is_techn = 0xd8;
+	inline constexpr uintptr_t unit_vt_vehicle  = 0x5c0; // i_human: techn* vehicle( human, int* seat )
+	inline constexpr uintptr_t unit_name        = 0x50;  // char*
+	inline constexpr uintptr_t unit_position    = 0x1c0; // float[3], y is up
+	inline constexpr uintptr_t unit_velocity    = 0x1e0; // float[3], m/s
+	inline constexpr uintptr_t unit_forward     = 0x270; // float[3]; +0x260 is up, +0x280 right
+	inline constexpr uintptr_t unit_side        = 0x820; // u32
+
+	// i_techn: what the driver writes each simulation step and the physics reads after it
+	inline constexpr uintptr_t techn_drive_call     = 0x11dc20; // adv_physic: "call ai_drive( techn, dt )" in the techn step
+	inline constexpr uintptr_t techn_steer          = 0x17f0;   // float -1..1, wheels
+	inline constexpr uintptr_t techn_lever_left     = 0x17f4;   // float, 1 released, lower pulled
+	inline constexpr uintptr_t techn_lever_right    = 0x17f8;
+	inline constexpr uintptr_t techn_track_count    = 0x17cc; // u32, 2 for a tracked vehicle
+	inline constexpr uintptr_t techn_gas            = 0x181c; // float 0..1
+	inline constexpr uintptr_t techn_clutch         = 0x1820; // float, 1 disengaged
+	inline constexpr uintptr_t techn_brake          = 0x1824; // float 0..1
+	inline constexpr uintptr_t techn_rpm            = 0x18ec; // float
+	inline constexpr uintptr_t techn_rpm_idle       = 0x1918; // float; the maximum follows it
+	inline constexpr uintptr_t techn_neutral        = 0x18e0; // u32 index of the neutral gear
+	inline constexpr uintptr_t techn_gear           = 0x1930; // u32 index of the current gear
+	inline constexpr uintptr_t techn_running        = 0x19cc; // u8 engine runs
+	inline constexpr uintptr_t techn_starter        = 0x19d6; // u8
+	inline constexpr uintptr_t techn_direction      = 0x19e4; // i32: 1 forward, 0 neutral, -1 reverse
+	inline constexpr uintptr_t techn_sleep_timer    = 0x36d8; // float
+	inline constexpr uintptr_t techn_aircraft       = 0x3878; // u32, 0 for a ground vehicle
+	inline constexpr uintptr_t techn_engine_request = 0x38c4; // u8; +0x38c5 keeps it
+	inline constexpr uintptr_t techn_driver_present = 0x38c6; // u8, set by the AI driver each step
+	inline constexpr uintptr_t techn_asleep         = 0x3902; // u8: physics skipped
+	inline constexpr uintptr_t techn_destroyed      = 0x3926; // u8
+
+	// i_techn: turrets and weapons
+	inline constexpr uintptr_t techn_vtable     = 0x189f58; // adv_physic
+	inline constexpr uintptr_t techn_vt_place   = 0x148;    // u32 place( techn, const char* name ): "wp_gunner"
+	inline constexpr uintptr_t techn_vt_aim     = 0x5e8;    // void aim( techn, u32 place, float dir[4], float hold, float, float, u8 no_wait, u8 hold_elevation )
+	inline constexpr uintptr_t techn_vt_fire    = 0x5f0;    // bool fire( techn, u32 place, u32 weapon, u32 shots, unit* target )
+	inline constexpr uintptr_t techn_vt_loaded  = 0x600;    // bool loaded( techn, u32 place, u32 weapon, u32* shell )
+	inline constexpr uintptr_t techn_vt_muzzle  = 0x620;    // bool muzzle( techn, u32 place, u32 weapon, float out[4] )
+	inline constexpr uintptr_t techn_vt_range   = 0x810;    // void range( techn, u32 place, float metres ): sets the sight for the shell's drop
+	inline constexpr uintptr_t techn_fire_round = 0x156550; // adv_physic: void fire_round( techn, weapon*, 0, 0 )
+	inline constexpr uintptr_t techn_fire_timer = 0x34ec;   // float, the engine sets 30 on a fire request
+	inline constexpr uintptr_t techn_vt_ammo    = 0x5f8;    // void ammo( techn, u32 place, u32 weapon, u32 shell, float fuse, u32 variant, u8 )
+	inline constexpr uintptr_t techn_shells     = 0x1c08;   // shell[]; the count follows at +0xc
+	inline constexpr uintptr_t shell_size       = 0x120;
+	inline constexpr uintptr_t shell_def        = 0x00;   // def*: +0xc8 is the name of the weapon it fits
+	inline constexpr uintptr_t shell_def_weapon = 0xc8;   // char*
+	inline constexpr uintptr_t shell_reserve    = 0x10;   // u32 rounds in the hull
+	inline constexpr uintptr_t shell_places     = 0x18;   // u32 count of ready racks; u32 rounds in each follow
+	inline constexpr uintptr_t weapon_def       = 0x50;   // def*: +0x80 is its name
+	inline constexpr uintptr_t weapon_def_name  = 0x80;   // char*
+	inline constexpr uintptr_t techn_heads      = 0x1ef0; // head[]; the count follows at +0xc
+	inline constexpr uintptr_t head_size        = 0x160;
+	inline constexpr uintptr_t head_weapons     = 0x70;   // weapon*[]; the count follows at +0xc
+	inline constexpr uintptr_t head_azimuth     = 0xe8;   // float rad from the hull's forward, negative left
+	inline constexpr uintptr_t head_elevation   = 0xf0;   // float rad, positive is gun down
+	inline constexpr uintptr_t head_manned      = 0x14a;  // u8
+	inline constexpr uintptr_t techn_places     = 0x1f20; // place[]; the count follows at +0xc
+	inline constexpr uintptr_t place_size       = 0x180;
+	inline constexpr uintptr_t place_head       = 0xcc;  // u32 index of its head
+	inline constexpr uintptr_t weapon_reload    = 0xec;  // float seconds left
+	inline constexpr uintptr_t weapon_loaded    = 0xf0;  // u32 shell index; no shell when it is not below the shell count
+	inline constexpr uintptr_t weapon_last      = 0xf8;  // u32 shell index of the last shot
+	inline constexpr uintptr_t weapon_requested = 0xfc;  // u32 shell index the crew loads now; ammo() sets it, one round uses it up
+	inline constexpr uintptr_t weapon_shots     = 0x114; // u32 total shots; +0x118 shots of this burst
+	inline constexpr uintptr_t weapon_pending   = 0x128; // u32 shots still to fire
+	inline constexpr uintptr_t weapon_target    = 0x140; // unit*, may be null
+
+	// i_gamecam: the free camera
+	inline constexpr uintptr_t gamecam_vt_attach = 0x58;  // void attach( gamecam, unit* or null, 0 )
+	inline constexpr uintptr_t gamecam_move      = 0x190; // float[6] move and turn rates from the camera keys
+	inline constexpr uintptr_t gamecam_yaw       = 0x1e0; // float rad, 0 looks along +z, pi/2 along +x
+	inline constexpr uintptr_t gamecam_pitch     = 0x1e4; // float rad, positive looks down
+	inline constexpr uintptr_t gamecam_position  = 0x1f0; // float[3]
+	inline constexpr uintptr_t gamecam_forward   = 0x2c0; // float[3] of the matrix the renderer got
+	inline constexpr uintptr_t gamecam_eye       = 0x2d0; // float[3]
+	inline constexpr uintptr_t gamecam_target    = 0x3f8; // unit* the camera is attached to
+	inline constexpr uintptr_t gamecam_height    = 0x3cc; // float metres above the ground; the game sets the eye's y from it
+
+	// i_landbase
+	inline constexpr uintptr_t landbase_vt_range  = 0x40; // float range( landbase )
+	inline constexpr uintptr_t landbase_vt_height = 0xb0; // float height( landbase, float point[4] )
+	inline constexpr uintptr_t landbase_vt_ray    = 0xb8; // bool ray( landbase, float point[4] in and out, float dir[4], float range, 0 )
+} // namespace build

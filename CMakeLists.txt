@@ -1,0 +1,29 @@
+cmake_minimum_required(VERSION 3.21)
+project(graviteam-tactics-modkit VERSION 1.0.0 LANGUAGES CXX)
+
+if(NOT WIN32 OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8 OR MSVC)
+	message(FATAL_ERROR "Build with MinGW-w64 for 64-bit Windows: cmake --preset mingw")
+endif()
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_SHARED_LIBRARY_PREFIX "")
+add_compile_options(-Wall -Wextra -fno-exceptions -fno-rtti)
+# no runtime DLLs: a mod must load in a game folder that has none of them
+add_link_options(-static -Wl,--enable-stdcall-fixup)
+
+add_library(dinput8 SHARED loader/main.cpp loader/engine.cpp loader/console.cpp loader/input.cpp loader/game.cpp loader/dinput8.def)
+target_include_directories(dinput8 PRIVATE include)
+target_compile_definitions(dinput8 PRIVATE GTM_VERSION="${PROJECT_VERSION}")
+
+# a mod is one DLL that includes gtmod.h; the example is built, not installed
+foreach(mod direct-control example)
+	add_library(${mod} SHARED mods/${mod}/${mod}.cpp)
+	target_include_directories(${mod} PRIVATE include)
+endforeach()
+
+# cmake --install build --prefix "<game folder>"
+install(TARGETS dinput8 RUNTIME DESTINATION .)
+install(TARGETS direct-control RUNTIME DESTINATION modkit/mods)
+install(FILES mods/direct-control/direct-control.ini DESTINATION modkit/mods)

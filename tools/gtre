@@ -1,0 +1,101 @@
+#!/usr/bin/env python3
+"""Decompile the game's libraries with Ghidra and look functions up in the result.
+
+gtre decompile [LIBRARY...]      decompile bin/rel/x64/LIBRARY.codelib (default: all); about a minute to an hour each
+gtre fn LIBRARY RVA [LINES]      print the function that starts at RVA (hex)
+gtre fn LIBRARY /REGEX           list the functions whose code matches REGEX
+gtre fn LIBRARY @LINE [LINES]    print the function around a line of the listing
+
+The listings are made from the game's files: they stay in $GT_RE_DIR (default ~/.cache/graviteam-tactics-modkit),
+outside the repository. Ghidra is found through $GHIDRA_INSTALL_DIR or analyzeHeadless on PATH.
+"""
+
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+WORK = Path(os.environ.get("GT_RE_DIR") or Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache", "graviteam-tactics-modkit"))
+
+
+def decompile(names):
+	ghidra = os.environ.get("GHIDRA_INSTALL_DIR")
+	headless = str(Path(ghidra, "support", "analyzeHeadless")) if ghidra else shutil.which("analyzeHeadless")
+	if not headless:
+		sys.exit("Ghidra not found: set GHIDRA_INSTALL_DIR to its folder")
+	game = subprocess.run([HERE / "gtctl", "path"], capture_output=True, text=True, check=True).stdout.strip()
+	libraries = sorted(Path(game, "bin", "rel", "x64").glob("*.codelib"))
+	wanted = [p for p in libraries if not names or p.stem in names or p.name in names]
+	if not wanted:
+		sys.exit("no such library; there are: " + " ".join(p.stem for p in libraries))
+	(WORK / "ghidra").mkdir(parents=True, exist_ok=True)
+	for library in wanted:
+		print(f"{library.stem} ...", flush=True)
+		with open(WORK / f"{library.stem}.log", "w") as log:
+			subprocess.run(
+				[
+					headless,
+					WORK / "ghidra",
+					library.stem,
+					"-import",
+					library,
+					"-overwrite",
+					"-scriptPath",
+					HERE / "ghidra",
+					"-postScript",
+					"ExportDecomp.java",
+					WORK,
+				],
+				stdout=log,
+				stderr=subprocess.STDOUT,
+				check=True,
+			)
+
+
+def fn(library, key, limit=400):
+	path = WORK / f"{library.removesuffix('.codelib')}.codelib.c"
+	if not path.exists():
+		sys.exit(f"{path} is missing: run gtre decompile {library}")
+	lines = path.read_text(errors="replace").split("\n")
+	heads = [i for i, line in enumerate(lines) if line.startswith("// FUN rva ")]
+
+	def end(head):
+		return next((h for h in heads if h > head), len(lines))
+
+	def show(head):
+		body = lines[head : end(head)]
+		print("\n".join(body[:limit]))
+		if len(body) > limit:
+			print(f"... ({len(body) - limit} more lines, the function is lines {head + 1}-{end(head)})")
+
+	if key.startswith("/"):
+		pattern = re.compile(key[1:])
+		for head in heads:
+			hits = [i for i in range(head, end(head)) if pattern.search(lines[i])]
+			if hits:
+				print(f"{lines[head][3:]}  lines {head + 1}-{end(head)}  hits {len(hits)}: {lines[hits[0]].strip()[:140]}")
+	elif key.startswith("@"):
+		show(max((h for h in heads if h < int(key[1:])), default=0))
+	else:
+		rva = key.lower().removeprefix("0x")
+		head = next((h for h in heads if lines[h].split()[3] == rva), None)
+		if head is None:
+			sys.exit(f"no function starts at {rva}: Ghidra may have missed it, try objdump -d --start-address")
+		show(head)
+
+
+def main():
+	args = sys.argv[1:]
+	if args[:1] == ["decompile"]:
+		decompile(args[1:])
+	elif args[:1] == ["fn"] and len(args) in (3, 4):
+		fn(args[1], args[2], *map(int, args[3:]))
+	else:
+		sys.exit(__doc__)
+
+
+if __name__ == "__main__":
+	main()

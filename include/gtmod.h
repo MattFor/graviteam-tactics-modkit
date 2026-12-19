@@ -1,0 +1,143 @@
+// Graviteam Tactics Modkit: the interface between the loader and a mod.
+// A mod is a DLL in <game>/modkit/mods that exports gtm_mod_init.
+#ifndef GTMOD_H
+#define GTMOD_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C"
+{
+#endif
+
+#define GTM_API_VERSION 1
+
+	// An engine message handler. message + 0x08 is its name, message + 0x10 the time step of "tick" and "ctrl_tick".
+	typedef void ( *gtm_message_fn )( void* object, void* message, void* user );
+
+	// A console command. Write the answer into reply (a C string of at most reply_size bytes).
+	typedef void ( *gtm_command_fn )( const char* args, char* reply, size_t reply_size, void* user );
+
+	enum
+	{
+		GTM_BEFORE = 0, // run before the engine's own handler
+		GTM_AFTER  = 1, // run after it
+	};
+
+	// What the player asks of the vehicle he drives. The loader applies it in every simulation step.
+	typedef struct gtm_vehicle_input
+	{
+		float throttle;       // -1 full reverse .. 1 full forward
+		float steer;          // -1 left .. 1 right
+		float brake;          // 0 .. 1
+		int   aim;            // 1: the gunner turns the turret and gun toward target
+		float target[3];      // a point in the world
+		int   fire;           // 1: fire the main gun as soon as a round is loaded; the crew loads the next one
+		int   fire_secondary; // 1: fire the coaxial machine gun
+	} gtm_vehicle_input;
+
+	typedef struct gtm_vehicle_state
+	{
+		float position[3]; // metres, y is up
+		float forward[3];
+		float speed; // m/s, negative in reverse
+		float rpm;
+		int   gear; // 0 neutral, 1.. forward, -1.. reverse
+		int   alive;
+		int   driver; // a driver is at his place
+		int   gunner; // the turret is manned
+		float turret; // rad from the hull's forward, negative left
+		float gun;    // rad, positive up
+		int   loaded; // the main gun holds a round
+		float reload; // seconds until it does
+		int   rounds; // rounds left of the shell type in use
+		int   shots;  // shots the main gun has fired
+	} gtm_vehicle_state;
+
+	typedef struct gtm_api
+	{
+		uint32_t version; // GTM_API_VERSION of the loader
+
+		// Writes one line to modkit/modkit.log.
+		void ( *log )( const char* fmt, ... );
+
+		// Base address of a loaded engine library ("adv_physic" or "adv_physic.codelib"), or NULL.
+		void* ( *module )( const char* name );
+
+		// The engine object "cls:instance" ("i_select", "select"), or NULL while it does not exist.
+		// Main thread only: call it from a message handler or a command.
+		void* ( *find )( const char* cls, const char* instance );
+
+		// Runs fn around a named message of an object ("i_gamecam", "gamecam", "tick").
+		// The loader installs the hook when the object appears and again after the engine rebuilds it.
+		// Returns 0, or -1 when the hook table is full.
+		int ( *on_message )( const char* cls, const char* instance, const char* message, int when, gtm_message_fn fn, void* user );
+
+		// Adds a console command (see docs/console.md). name and help must stay valid.
+		int ( *add_command )( const char* name, const char* help, gtm_command_fn fn, void* user );
+
+		// 1 while the key or mouse button (a Windows virtual-key code) is held, also when the game does not see it.
+		int ( *key_down )( int vk );
+
+		// Hides a key or mouse button from the game (on = 1) or gives it back (on = 0). key_down still reports it.
+		void ( *capture_key )( int vk, int on );
+
+		// Triggers a control of the game by its name in the key binding table ("do_pause", "do_attach"):
+		// down = 1 is the key press, down = 0 the release. Returns -1 while the game has no controls.
+		int ( *control )( const char* name, int down );
+
+		// Points the "call rel32" instruction at site to target. Returns the function it called before, or NULL.
+		void* ( *hook_call )( void* site, void* target );
+
+		// Replaces the vtable slot at offset. Returns the old function, or NULL.
+		void* ( *hook_vtable )( void* vtable, size_t offset, void* target );
+
+		// Mouse movement in counts since the last call.
+		void ( *mouse_delta )( int* dx, int* dy );
+
+		// 1 when the key went down since the last call for it. It does not miss a tap shorter than a frame.
+		int ( *key_pressed )( int vk );
+
+		// The game layer. A unit is a vehicle, a gun or a soldier (the engine's i_techn and i_human objects).
+
+		// The unit the player has selected, or NULL.
+		void* ( *selected )( void );
+		void ( *select )( void* unit );
+
+		// The vehicle a unit is, or the one a soldier sits in. NULL for a soldier on foot.
+		void* ( *vehicle_of )( void* unit );
+
+		// The engine's name of a unit ("tec_18882221"): find( "i_techn", name ) returns it again.
+		const char* ( *unit_name )( void* unit );
+
+		// 1 when the unit fights on the player's side.
+		int ( *unit_is_players )( void* unit );
+
+		// Gives one vehicle to the player: its AI driver and gunner stop, and vehicle_input steers it.
+		// Returns -1 for an aircraft, a destroyed vehicle or NULL.
+		int ( *vehicle_take )( void* vehicle );
+		void ( *vehicle_release )( void );
+
+		// The vehicle the player has, or NULL: also after the game removed it, so ask before each use of the pointer.
+		void* ( *vehicle_taken )( void );
+		void ( *vehicle_input )( const gtm_vehicle_input* input );
+		int ( *vehicle_state )( void* vehicle, gtm_vehicle_state* out );
+
+		// Puts the game's free camera at position, looking along yaw (0 is +z, pi/2 is +x) and pitch (positive up).
+		// Call it before the game's own camera update: GTM_BEFORE on "i_gamecam", "gamecam", "tick".
+		void ( *camera_set )( const float position[3], float yaw, float pitch );
+		int ( *camera_get )( float position[3], float forward[3] );
+
+		// Where a ray meets the ground. Returns 0 and the far end of the ray when it meets nothing.
+		int ( *ground_hit )( const float origin[3], const float direction[3], float out[3] );
+	} gtm_api;
+
+	// Called once on the game's main thread after the engine has started. Return 0 to stay loaded.
+	__declspec( dllexport ) int gtm_mod_init( const gtm_api* api );
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

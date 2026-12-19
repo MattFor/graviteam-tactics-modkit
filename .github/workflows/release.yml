@@ -1,0 +1,39 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  release:
+    name: GitHub release
+    needs: ci
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check the tag against the version
+        # The same pattern as the release script
+        run: |
+          v=${GITHUB_REF_NAME#v}
+          found=$(sed -Ezn 's/.*project\([^)]*VERSION[[:space:]]+([0-9][^[:space:])]*).*/\1/p' CMakeLists.txt | tr -d '\0')
+          [ "$found" = "$v" ] || { echo "::error file=CMakeLists.txt::CMakeLists.txt says $found, the tag says $v"; exit 1; }
+      - uses: actions/download-artifact@v8
+        with:
+          name: package
+      - name: Release notes
+        run: awk -v v="${GITHUB_REF_NAME#v}" '/^## \[/{ found = index($0, "[" v "]") > 0; next } found' CHANGELOG.md > notes.md
+      - uses: softprops/action-gh-release@v3
+        with:
+          name: Graviteam Tactics Modkit ${{ github.ref_name }}
+          body_path: notes.md
+          files: graviteam-tactics-modkit.zip
+          fail_on_unmatched_files: true

@@ -1,0 +1,94 @@
+#!/usr/bin/env python3
+"""Read the data files of Graviteam Tactics (GRAVITECH3).
+
+gtdata ls PACK           list the files in a .flatdata pack
+gtdata unpack PACK DIR   write them to DIR/TYPE/NAME
+gtdata config FILE       print a compiled config (.cfgpack, or a config taken from a pack) as text
+"""
+
+import struct
+import sys
+from pathlib import Path
+
+
+def text(raw):
+	return raw.split(b"\0")[0].decode("cp1251", "replace")
+
+
+def pack_entries(data):
+	"""A pack is "AZP3", a file count at 4, the end of its table at 0x10. The table is 0x80 bytes a file."""
+	if data[:4] != b"AZP3":
+		sys.exit("not a pack: the file does not start with AZP3")
+	count = struct.unpack_from("<I", data, 4)[0]
+	end = struct.unpack_from("<Q", data, 0x10)[0]
+	for i in range(count):
+		at = end - (count - i) * 0x80
+		offset, size = struct.unpack_from("<QQ", data, at + 8)
+		name, kind, locale = (text(data[at + 0x20 + k * 0x20 : at + 0x40 + k * 0x20]) for k in range(3))
+		yield offset, size, name, kind, locale
+
+
+def cell(data, at, kind):
+	value = data[at : at + 16]
+	if struct.unpack_from("<I", data, at + 16)[0] == 2:  # a string in the pool: length, offset
+		length, offset = struct.unpack_from("<II", value)
+		return '"' + data[offset : offset + length].decode("cp1251", "replace") + '"'
+	if kind == "f":
+		return f"{struct.unpack_from('<f', value)[0]:g}"
+	if kind == "v":
+		return "(" + ", ".join(f"{x:g}" for x in struct.unpack_from("<4f", value)) + ")"
+	if kind == "b":
+		return "true" if value[0] else "false"
+	number = struct.unpack_from("<I", value)[0]
+	code = value[:4].rstrip(b"\0")  # the engine packs short names such as ESC into the number
+	if len(code) >= 2 and all(32 < c < 127 for c in code):
+		return f"{number:#x}/{code.decode()}"
+	return str(number)
+
+
+def config(data, out):
+	"""A config is "AZCF", a section count at 4, the first section at 8. A section is 0x80 bytes."""
+	if data[:4] != b"AZCF":
+		sys.exit("not a compiled config: the file does not start with AZCF")
+	count, first = struct.unpack_from("<II", data, 4)
+	out.write(f"// {text(data[0x20:0x40])}\n")
+	for i in range(count):
+		at = first + i * 0x80
+		level, kind, items, fmt_at, rows, *_ = struct.unpack_from("<9I", data, at + 0x20)
+		fmt = text(data[fmt_at : fmt_at + 4096]) if fmt_at else ""
+		pad = "  " * level
+		out.write(f"{pad}{text(data[at : at + 0x20])}  // {items} items, columns {fmt!r}\n")
+		if kind == 1:  # named values
+			for k in range(items):
+				field = rows + k * 0x40
+				out.write(f"{pad}  {text(data[field + 0x20 : field + 0x40])} = {cell(data, field, fmt[k : k + 1])};\n")
+		elif fmt:  # a table
+			for r in range(items):
+				row = rows + r * len(fmt) * 0x20
+				out.write(f"{pad}  " + ", ".join(cell(data, row + k * 0x20, c) for k, c in enumerate(fmt)) + ";\n")
+
+
+def main():
+	args = sys.argv[1:]
+	if len(args) < 2 or args[0] not in ("ls", "unpack", "config") or (args[0] == "unpack") != (len(args) == 3):
+		sys.exit(__doc__)
+	data = Path(args[1]).read_bytes()
+	if args[0] == "config":
+		try:
+			config(data, sys.stdout)
+		except struct.error:
+			# ponytail: one known file (tabs/config/ip_base) has a table this layout does not cover; read it when a mod needs it
+			sys.exit("\nthis config has a table layout gtdata does not read")
+		return
+	for offset, size, name, kind, locale in pack_entries(data):
+		if args[0] == "ls":
+			print(f"{size:9} {kind:12} {locale:8} {name}")
+		else:
+			folder = Path(args[2], kind)
+			folder.mkdir(parents=True, exist_ok=True)
+			# a name comes from the pack: keep it inside the folder
+			(folder / name.replace("\\", "_").replace("/", "_")).write_bytes(data[offset : offset + size])
+
+
+if __name__ == "__main__":
+	main()

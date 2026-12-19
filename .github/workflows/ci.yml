@@ -1,0 +1,82 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install the formatters
+        run: |
+          pipx install clang-format==23.1.0
+          pipx install ruff==0.16.5
+          curl -fsSL -o shfmt https://github.com/mvdan/sh/releases/download/v3.14.0/shfmt_v3.14.0_linux_amd64
+          sudo install shfmt /usr/local/bin/
+      - name: clang-format
+        run: git ls-files '*.cpp' '*.h' | xargs clang-format --dry-run --Werror
+      - name: Ruff
+        run: |
+          ruff check --output-format=github .
+          ruff format --check .
+      - name: Shell
+        run: |
+          shellcheck tests/direct-control
+          shfmt -d -i 4 -ci -bn tests/direct-control
+
+  test:
+    name: Build and test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install MinGW-w64
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y g++-mingw-w64-x86-64
+      - name: Build
+        run: |
+          cmake --preset mingw -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
+          cmake --build --preset mingw
+      - name: Test the tools
+        # The battle test (tests/direct-control) needs the game, so it runs on a developer's machine only.
+        run: python3 -m unittest discover -s tests
+
+  package:
+    name: Package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install MinGW-w64
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y g++-mingw-w64-x86-64
+      - name: Build
+        run: |
+          cmake --preset mingw
+          cmake --build --preset mingw
+      - name: Zip
+        # The zip unpacks into the game folder as it is.
+        run: |
+          cmake --install build --prefix dist --strip
+          cd dist && zip -r ../graviteam-tactics-modkit.zip .
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package
+          path: graviteam-tactics-modkit.zip
+          if-no-files-found: error
