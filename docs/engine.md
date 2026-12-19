@@ -5,11 +5,12 @@ and each fact here was confirmed in the running game with the [console](console.
 
 ## Game builds
 
-The loader fits one build of the game:
+The loader fits one build of the engine. Both games ship the same libraries:
 
 | Game                            | Engine          | Build                                |
 |---------------------------------|-----------------|--------------------------------------|
 | Graviteam Tactics: Tunisia 1943 | GRAVITECH3 6.02 | `Nov 21 2026 16:21:40 final release` |
+| Graviteam Tactics: Mius-Front   | GRAVITECH3 6.02 | `Nov 21 2026 16:21:40 final release` |
 
 The game writes its build to `out/common_engine.log` at each start. `loader/build.h` holds the link time stamp and
 the size of each game library, with every address and offset that the loader uses. When one library differs, the
@@ -78,6 +79,8 @@ speed, side, the driver's controls, turrets, weapons and shells.
 - The driver AI of a vehicle writes steering, levers, gas, clutch and brake in each simulation step. The physics
   reads them after it. The loader hooks the one call to the driver AI and writes the player's values after it.
 - The gearbox stays with the engine: it shifts by itself from the direction and the gas.
+- A lever at 1 is released. A lower value slows its track, and below zero brakes or reverses it. A clutch-brake
+  gearbox, such as the KV's, turns a moving tank only below zero.
 - Turrets ("heads"), weapons, shell types and crew places are arrays behind pointers in the vehicle.
 - The gunner AI aims and fires through two slots of the vehicle's vtable. The loader guards both for the player's
   vehicle and calls the original aim function with the player's target.

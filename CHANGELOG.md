@@ -1,5 +1,18 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- Graviteam Tactics: Mius-Front. It has the same engine build as Tunisia 1943.
+- `gtctl`: `GT_APP=312980` drives Mius-Front, and `GT_IMAGE` plays another battle description, such as a mission's.
+- `gtctl run` and `gtctl stop` work on Windows.
+
+### Fixed
+
+- A tank with a clutch-brake gearbox, such as the KV, turns while it drives.
+- `gtctl` finds Proton in a Steam library other than the game's.
+
 ## [1.0.0] - 17:32 CET 19-12-2026
 
 ### Added

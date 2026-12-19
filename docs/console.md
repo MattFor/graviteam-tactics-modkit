@@ -6,7 +6,8 @@ before you write code for it, and to script a test.
 ## gtctl
 
 `tools/gtctl` is the shell side of the console. It finds the game through the Steam libraries. Set `GT_GAME_DIR` (and
-on Linux `GT_PROTON`) when it finds the wrong one.
+on Linux `GT_PROTON`) when it finds the wrong one. `GT_APP=312980` picks Mius-Front; Tunisia 1943 (549080) is the
+default. On Windows, `run` opens the game in its own window, and `shot` does not work.
 
 | Command                               | Effect                                                                                                        |
 |---------------------------------------|---------------------------------------------------------------------------------------------------------------|
@@ -19,6 +20,14 @@ on Linux `GT_PROTON`) when it finds the wrong one.
 
 `run` uses a copy of your profile (`users/profiles/modtest`), so a test never changes your own saves. Save a quick
 battle in the game once: `run` starts that one.
+
+`GT_IMAGE` plays another battle description, a path in the game folder. Each mission pack holds one:
+`gtdata unpack data/oprum/shared/missions/tr02_attack_gravi.mispack DIR` writes it to `DIR/tacimage/tacgame_image`.
+Copy it into the game folder and pass that path.
+
+With Proton Experimental 11, Mius-Front often stops at its start after `Load data layouts`, also without the modkit.
+Wine deadlocks there between two threads of the game. Proton 10.0 starts it each time: set `GT_PROTON` to its
+folder. Proton 10.0 replaces a prefix that a newer Proton made; the game keeps its saves in its own folder.
 
 `run` never opens the game's menu. A battle that starts from the menu runs on your own profile, and it replaces the
 saved battle and the autosave there.

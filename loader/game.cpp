@@ -188,8 +188,8 @@ namespace
 			at<float>( v, build::techn_clutch )               = drive || turn ? 0.0f : 1.0f;
 			at<float>( v, build::techn_brake )                = clamp( input.brake, 0, 1 );
 			at<float>( v, build::techn_steer )                = steer;
-			// a pulled lever slows its track; below zero the track runs backward, which turns on the spot
-			float pull                               = 1.0f - ( drive ? 1.0f : 2.0f ) * fabsf( steer );
+			// a pulled lever slows its track; below zero it brakes or reverses it. A clutch-brake gearbox (KV) turns only below zero
+			float pull                               = 1.0f - ( drive ? 1.5f : 2.0f ) * fabsf( steer );
 			at<float>( v, build::techn_lever_left )  = steer < 0 ? pull : 1.0f;
 			at<float>( v, build::techn_lever_right ) = steer > 0 ? pull : 1.0f;
 			at<float>( v, build::techn_sleep_timer ) = 0;

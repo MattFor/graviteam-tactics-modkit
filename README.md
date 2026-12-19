@@ -4,7 +4,7 @@
 [![Release](https://img.shields.io/github/v/release/MattFor/graviteam-tactics-modkit)](https://github.com/MattFor/graviteam-tactics-modkit/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Mod loader, mod API and tools for Graviteam Tactics: Tunisia 1943.
+Mod loader, mod API and tools for Graviteam Tactics: Tunisia 1943 and Mius-Front.
 
 ![Direct Control, a mod made with the modkit: the player drives a Sherman and fires its gun.](docs/images/direct-control.png)
 
@@ -18,7 +18,8 @@ Mod loader, mod API and tools for Graviteam Tactics: Tunisia 1943.
 
 ## Requirements
 
-- Graviteam Tactics: Tunisia 1943 from Steam. Tested on Linux with Proton; not tested on Windows yet.
+- Graviteam Tactics: Tunisia 1943 or Mius-Front from Steam. Tested on Linux with Proton. On Windows the loader starts
+  with the game; mods in a battle are not tested there yet.
 - The game build in [docs/engine.md](docs/engine.md#game-builds). On another build the loader turns itself off and
   says so in `modkit/modkit.log`.
 
@@ -32,7 +33,8 @@ unzip graviteam-tactics-modkit.zip
 ```
 
 On Windows, extract the zip into the game folder. Then start the game as usual. If `modkit/modkit.log` does not
-appear on Linux, set the Steam launch options to `WINEDLLOVERRIDES="dinput8=n,b" %command%`.
+appear on Linux, set the Steam launch options to `WINEDLLOVERRIDES="dinput8=n,b" %command%`. If Mius-Front stops
+at its start on Linux, also without mods, set it to Proton 10.0 (Properties, Compatibility).
 
 A mod goes in `modkit/mods`. The loader makes that folder at the first start.
 

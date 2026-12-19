@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
-"""Drive Graviteam Tactics: Tunisia 1943 with the modkit from a shell.
+"""Drive Graviteam Tactics: Tunisia 1943 or Mius-Front with the modkit from a shell.
 
 gtctl path                 print the game folder
 gtctl run [-p PROFILE]     start the saved battle without a window (Linux: gamescope and Proton)
 gtctl cmd COMMAND...       run one console command in the game, print the answer
 gtctl wait REGEX [-t SECS] wait for a line in modkit.log (--engine: the game's own log)
-gtctl shot FILE.png        screenshot of the game started by run
+gtctl shot FILE.png        screenshot of the game started by run (Linux)
 gtctl stop                 stop the game started by run
+
+GT_APP=312980 picks Mius-Front; the default is Tunisia 1943 (549080).
+GT_IMAGE=PATH plays another battle description, relative to the game folder, such as one from a mission pack.
 """
 
 import argparse
@@ -16,11 +19,12 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
-APP = "549080"
-RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp"))
+APP = os.environ.get("GT_APP", "549080")  # the Steam app: 549080 Tunisia 1943, 312980 Mius-Front
+RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR", tempfile.gettempdir()))
 PID_FILE = RUNTIME / "gtctl.pid"
 SINK = "gtctl_silent"
 
@@ -126,16 +130,21 @@ def proton():
 
 def run(args):
 	game = game_dir()
-	if sys.platform == "win32":
-		subprocess.Popen([str(game / "starter_x64.exe"), *program(args)], cwd=game)
-		return 0
 	if PID_FILE.exists():
 		sys.exit("gtctl: a game is running; gtctl stop first")
 	profile = game / "users/profiles" / args.profile
 	if not profile.is_dir():  # a copy: the real profile is synced by Steam Cloud
 		shutil.copytree(game / "users/profiles/cloud", profile)
+	if (game / "modkit").is_dir():
+		(game / "modkit" / "modkit.log").write_bytes(b"")  # wait and cmd read this run's lines only
+	if sys.platform == "win32":
+		child = subprocess.Popen([str(game / "starter_x64.exe"), *program(args)], cwd=game)
+		PID_FILE.write_text(f"{child.pid} ")
+		print(f"started, pid {child.pid}")
+		return 0
 	steam, libraries = steam_libraries()
 	library = next(apps for apps in libraries if (apps / f"appmanifest_{APP}.acf").is_file())
+	prefix = proton()
 	env = dict(os.environ)
 	sink = ""
 	if shutil.which("pactl"):  # the game must not play on the speakers
@@ -148,7 +157,7 @@ def run(args):
 		STEAM_COMPAT_DATA_PATH=str(library / "compatdata" / APP),
 		STEAM_COMPAT_INSTALL_PATH=str(game),
 		STEAM_COMPAT_LIBRARY_PATHS=str(library),
-		PRESSURE_VESSEL_FILESYSTEMS_RW=str(library.parent),
+		PRESSURE_VESSEL_FILESYSTEMS_RW=f"{library.parent}:{Path(prefix[-2]).parent}",  # Proton may sit in another library
 		SteamAppId=APP,
 		SteamGameId=APP,
 		ENABLE_GAMESCOPE_WSI="0",  # the gamescope layer crashes on some NVIDIA drivers
@@ -156,9 +165,7 @@ def run(args):
 	env.setdefault("WINEDLLOVERRIDES", "dinput8=n,b")  # Wine takes its own dinput8 unless told to try the game folder first
 	width, height = args.size.split("x")
 	command = ["gamescope", "--backend", "headless", "-W", width, "-H", height, "-w", width, "-h", height, "--"]
-	command += [*proton(), str(game / "starter_x64.exe"), *program(args)]
-	if (game / "modkit").is_dir():
-		(game / "modkit" / "modkit.log").write_bytes(b"")  # wait and cmd read this run's lines only
+	command += [*prefix, str(game / "starter_x64.exe"), *program(args)]
 	with open(game / "modkit" / "run.log", "wb") if (game / "modkit").is_dir() else open(os.devnull, "wb") as out:
 		child = subprocess.Popen(command, cwd=game, env=env, stdout=out, stderr=out, start_new_session=True)
 	PID_FILE.write_text(f"{child.pid} {sink}")
@@ -171,7 +178,7 @@ def program(args):
 	# never the menu (opgame): a battle started there runs on the player's own profile and replaces his autosave
 	return [
 		"root\\programs\\tacgame.progpack,",
-		"data\\common\\shared\\config\\tacgame_image.cfgpack,",
+		os.environ.get("GT_IMAGE", "data\\common\\shared\\config\\tacgame_image.cfgpack") + ",",
 		"users\\profiles,",
 		f"{args.profile},",
 		"*:*,",
@@ -185,6 +192,8 @@ def gamescope_env():
 
 
 def shot(args):
+	if sys.platform == "win32":
+		sys.exit("gtctl: shot needs Linux; on Windows the game has a window of its own")
 	target = Path(args.file).resolve()
 	target.unlink(missing_ok=True)
 	subprocess.run(["gamescopectl", "screenshot", str(target)], env=gamescope_env(), capture_output=True, check=False)
@@ -202,6 +211,9 @@ def stop(_args):
 		return 0
 	pid, _, sink = PID_FILE.read_text().partition(" ")
 	PID_FILE.unlink()
+	if sys.platform == "win32":
+		subprocess.run(["taskkill", "/PID", pid, "/T", "/F"], capture_output=True, check=False)
+		return 0
 	try:
 		os.killpg(int(pid), signal.SIGTERM)
 		for _ in range(100):
