@@ -16,10 +16,6 @@ Mod loader, mod API and tools for Graviteam Tactics: Tunisia 1943.
 - `gtctl` plays a battle on a hidden display, so a test needs no window. It sends commands and takes screenshots.
 - `gtdata` unpacks the game's packs and prints its compiled configs. `gtre` decompiles its libraries with Ghidra.
 
-## Mods
-
-- [Direct Control](https://github.com/MattFor/graviteam-tactics-direct-control): fight as one tank or one soldier.
-
 ## Requirements
 
 - Graviteam Tactics: Tunisia 1943 from Steam. Tested on Linux with Proton; not tested on Windows yet.
@@ -39,6 +35,10 @@ On Windows, extract the zip into the game folder. Then start the game as usual. 
 appear on Linux, set the Steam launch options to `WINEDLLOVERRIDES="dinput8=n,b" %command%`.
 
 A mod goes in `modkit/mods`. The loader makes that folder at the first start.
+
+### Mods
+
+- [Direct Control](https://github.com/MattFor/graviteam-tactics-direct-control): fight as one tank or one soldier.
 
 ## Usage
 
