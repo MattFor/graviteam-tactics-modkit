@@ -47,7 +47,7 @@ own, with CMake, a settings file, a battle test and a release.
   one frame to the next: call `find` again, or `vehicle_taken` and `soldier_taken` for the player's unit.
 - Draw only in a handler of the `render` message of `i_cursor:cursor`. With `GTM_AFTER` the drawing lies over the
   game's own interface.
-- A hook that you set with `on_message` stays through this. The loader installs it again each time the object
+- A hook that you set with `on_message` outlives its object: the loader installs it again each time the object
   appears.
 - The game's "tick" messages carry the frame time as a float at `message + 0x10`, in seconds of game time.
 - What the API does not cover, a mod reaches through `find` and offsets of its own. Keep such offsets in one place:
