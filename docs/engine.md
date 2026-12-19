@@ -5,12 +5,15 @@ and each fact here was confirmed in the running game with the [console](console.
 
 ## Game builds
 
-The loader fits one build of the engine. Both games ship the same libraries:
+The loader fits one build of the engine:
 
-| Game                            | Engine          | Build                                |
-|---------------------------------|-----------------|--------------------------------------|
-| Graviteam Tactics: Tunisia 1943 | GRAVITECH3 6.02 | `Nov 21 2026 16:21:40 final release` |
-| Graviteam Tactics: Mius-Front   | GRAVITECH3 6.02 | `Nov 21 2026 16:21:40 final release` |
+| Game                            | Engine          | Build                                | Modkit       |
+|---------------------------------|-----------------|--------------------------------------|--------------|
+| Graviteam Tactics: Tunisia 1943 | GRAVITECH3 6.02 | `Dec 18 2026 16:03:54 final release` | 1.0.2        |
+| Graviteam Tactics: Tunisia 1943 | GRAVITECH3 6.02 | `Nov 21 2026 16:21:40 final release` | 1.0.0, 1.0.1 |
+| Graviteam Tactics: Mius-Front   | GRAVITECH3 6.02 | `Nov 21 2026 16:21:40 final release` | 1.0.1        |
+
+Mius-Front shipped the same libraries as Tunisia 1943. Its update of 19 December 2026 is not checked yet.
 
 The game writes its build to `out/common_engine.log` at each start. `loader/build.h` holds the link time stamp and
 the size of each game library, with every address and offset that the loader uses. When one library differs, the
@@ -77,7 +80,7 @@ A vehicle or a gun is an `i_techn` object, a soldier an `i_human`. `loader/build
 speed, side, the driver's controls, turrets, weapons and shells.
 
 - The driver AI of a vehicle writes steering, levers, gas, clutch and brake in each simulation step. The physics
-  reads them after it. The loader hooks the one call to the driver AI and writes the player's values after it.
+  reads them after it. The loader hooks each call to the driver AI and writes the player's values after it.
 - The gearbox stays with the engine: it shifts by itself from the direction and the gas.
 - A lever at 1 is released. A lower value slows its track, and below zero brakes or reverses it. A clutch-brake
   gearbox, such as the KV's, turns a moving tank only below zero.
@@ -92,7 +95,7 @@ speed, side, the driver's controls, turrets, weapons and shells.
 - `i_shellphys` creates each shell and bullet with a start point, a direction and a speed.
 
 A soldier thinks in every simulation step while he is on foot: a state machine chooses where he goes, his pose and
-his gait. The loader hooks the one call to it.
+his gait. The loader hooks each call to it.
 
 - Before it, the loader writes orders in the form the game's own code uses. They are a point to go to, an aim
   vector, a pause of his target choice and shots to fire. Each runs out within a second, so the AI has him back
@@ -132,7 +135,9 @@ When the game updates, the loader turns itself off. To bring it back:
    `libraries[]` of `loader/build.h`.
 2. Decompile the libraries that changed: `tools/gtre decompile adv_physic basic_game`. It needs Ghidra.
 3. Find each address of `build.h` again. `tools/gtre fn LIBRARY /REGEX` finds a function by a string or a constant
-   that it uses. Most offsets inside objects keep their value from build to build.
+   that it uses. An object that grew moves every field after the new one. A virtual function can move to another
+   slot. The compiler can copy a call into more than one place: list each copy in `techn_drive_calls` and
+   `human_think_calls`. Raise `unit_size` when a field moves past it.
 4. Check each one in the running game before any code writes to it: `read` the field and compare it with what the
    screen shows. A name or a count next to a field is a good check that the address is right.
 5. Run `tests/loader`, then the battle test of each mod. They need a saved quick battle.

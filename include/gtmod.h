@@ -176,7 +176,8 @@ extern "C"
 		int ( *ground_hit )( const float origin[3], const float direction[3], float out[3] );
 
 		// Where a ray meets a unit or the ground, whichever is nearer: the point a player aims at.
-		// direction has length 1, skip is a unit the ray ignores. Returns the unit, or NULL for the ground.
+		// direction has length 1, skip is a unit the ray ignores. It also ignores a unit it starts inside.
+		// Returns the unit, or NULL for the ground.
 		void* ( *ray_hit )( const float origin[3], const float direction[3], void* skip, float out[3] );
 
 		// Sets the vertical field of view of the camera when radians is above zero: a smaller angle zooms in.

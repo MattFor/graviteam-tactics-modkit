@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- The loader works with the Tunisia 1943 update of 19 December 2026. Since that update, mods did not load.
+- `ray_hit` does not stop at a unit the ray starts inside, such as the comrade beside a lying soldier.
+
 ## [1.0.1] - 22:56 CET 19-12-2026
 
 ### Added

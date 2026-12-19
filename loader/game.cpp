@@ -372,6 +372,33 @@ namespace
 		}
 	}
 
+	// Hooks each call site of one function. Returns that function, or null with nothing hooked when a site calls another one.
+	template <size_t n>
+	void* hook_calls( const uintptr_t ( &sites )[n], void* target )
+	{
+		char* old = nullptr;
+		for ( uintptr_t site : sites )
+		{
+			char*   code = physic + site;
+			int32_t rel;
+			if ( !mk::readable( code, 5 ) || ( uint8_t )code[0] != 0xe8 )
+			{
+				return nullptr;
+			}
+			memcpy( &rel, code + 1, 4 );
+			if ( old && code + 5 + rel != old )
+			{
+				return nullptr;
+			}
+			old = code + 5 + rel;
+		}
+		for ( uintptr_t site : sites )
+		{
+			mk::hook_call( physic + site, target );
+		}
+		return old;
+	}
+
 	bool install()
 	{
 		if ( ai_drive )
@@ -386,8 +413,8 @@ namespace
 		void* vtable = physic + build::techn_vtable;
 		ai_aim       = ( aim_fn )mk::hook_vtable( vtable, build::techn_vt_aim, ( void* )aim_guard );
 		ai_fire      = ( fire_fn )mk::hook_vtable( vtable, build::techn_vt_fire, ( void* )fire_guard );
-		ai_drive     = ( void ( * )( void*, float ) )mk::hook_call( physic + build::techn_drive_call, ( void* )drive );
-		ai_think     = ( void ( * )( void*, float ) )mk::hook_call( physic + build::human_think_call, ( void* )think );
+		ai_drive     = ( void ( * )( void*, float ) )hook_calls( build::techn_drive_calls, ( void* )drive );
+		ai_think     = ( void ( * )( void*, float ) )hook_calls( build::human_think_calls, ( void* )think );
 		if ( !ai_drive || !ai_think )
 		{
 			mk::log( "cannot hook the %s step: the AI keeps them", ai_drive ? "soldier" : "vehicle" );
@@ -471,7 +498,7 @@ void mk::vehicle_input( const gtm_vehicle_input* in )
 
 int mk::vehicle_state( void* v, gtm_vehicle_state* out )
 {
-	if ( !v || !readable( v, 0x4000 ) )
+	if ( !v || !readable( v, build::unit_size ) )
 	{
 		return -1;
 	}
@@ -520,7 +547,7 @@ int mk::vehicle_state( void* v, gtm_vehicle_state* out )
 
 int mk::vehicle_shell( void* v, int index, gtm_shell* out )
 {
-	if ( !v || !readable( v, 0x4000 ) || index < 0 || ( uint32_t )index >= at<uint32_t>( v, build::techn_shells + 0xc ) )
+	if ( !v || !readable( v, build::unit_size ) || index < 0 || ( uint32_t )index >= at<uint32_t>( v, build::techn_shells + 0xc ) )
 	{
 		return -1;
 	}
@@ -565,7 +592,7 @@ void mk::soldier_input( const gtm_soldier_input* in )
 
 int mk::soldier_state( void* h, gtm_soldier_state* out )
 {
-	if ( !h || !readable( h, 0x4000 ) || !slot<char ( * )( void* )>( h, build::unit_vt_is_human )( h ) )
+	if ( !h || !readable( h, build::unit_size ) || !slot<char ( * )( void* )>( h, build::unit_vt_is_human )( h ) )
 	{
 		return -1;
 	}
@@ -641,8 +668,10 @@ void* mk::ray_hit( const float origin[3], const float direction[3], void* skip, 
 		float  centre[3] = { position[0] - origin[0], position[1] + ( techn ? 1.3f : 0.9f ) - origin[1], position[2] - origin[2] };
 		float  radius    = techn ? 1.8f : 0.8f;
 		float  along     = centre[0] * direction[0] + centre[1] * direction[1] + centre[2] * direction[2];
-		float  off       = centre[0] * centre[0] + centre[1] * centre[1] + centre[2] * centre[2] - along * along;
-		if ( along > 0 && along < reach && off < radius * radius )
+		float  distance  = centre[0] * centre[0] + centre[1] * centre[1] + centre[2] * centre[2];
+		float  off       = distance - along * along;
+		// a ray that starts inside a ball, as one from a lying soldier beside his comrade, does not hit it
+		if ( along > 0 && along < reach && off < radius * radius && distance > radius * radius )
 		{
 			reach = along;
 			found = unit;
