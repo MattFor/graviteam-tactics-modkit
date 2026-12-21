@@ -9,6 +9,7 @@
 ### Fixed
 
 - `gtdata unpack` writes only inside the folder you give it, also when a pack holds names such as `..`.
+- The console's `read` and `dump` refuse a size that is too large. The game crashed.
 
 ## [1.0.2] - 00:18 CET 20-12-2026
 

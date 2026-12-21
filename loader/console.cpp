@@ -245,9 +245,9 @@ namespace
 			}
 			return;
 		}
-		if ( !mk::readable( ( void* )a, each * count ) )
+		if ( count > SIZE_MAX / each || !mk::readable( ( void* )a, each * count ) )
 		{
-			w( "error: cannot read %zu bytes at 0x%zx", each * count, ( size_t )a );
+			w( "error: cannot read %zu x %zu bytes at 0x%zx", count, each, ( size_t )a );
 			return;
 		}
 		for ( size_t i = 0; i < count; ++i )

@@ -221,16 +221,21 @@ void mk::hooks_refresh()
 
 static bool allowed( const void* p, size_t n, DWORD protections )
 {
-	for ( auto cur = ( const char* )p, end = cur + n; cur < end; )
+	const auto start = ( uintptr_t )p;
+	if ( !p || n > UINTPTR_MAX - start )
+	{
+		return false;
+	}
+	for ( uintptr_t cur = start; cur < start + n; )
 	{
 		MEMORY_BASIC_INFORMATION info;
-		if ( !VirtualQuery( cur, &info, sizeof info ) || info.State != MEM_COMMIT || ( info.Protect & PAGE_GUARD ) || !( info.Protect & protections ) )
+		if ( !VirtualQuery( ( void* )cur, &info, sizeof info ) || info.State != MEM_COMMIT || ( info.Protect & PAGE_GUARD ) || !( info.Protect & protections ) )
 		{
 			return false;
 		}
-		cur = ( const char* )info.BaseAddress + info.RegionSize;
+		cur = ( uintptr_t )info.BaseAddress + info.RegionSize;
 	}
-	return p != nullptr;
+	return true;
 }
 
 bool mk::readable( const void* p, size_t n )
