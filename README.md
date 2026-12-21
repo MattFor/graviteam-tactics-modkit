@@ -38,6 +38,8 @@ at its start on Linux, also without mods, set it to Proton 10.0 (Properties, Com
 
 A mod goes in `modkit/mods`. The loader makes that folder at the first start.
 
+A mod is a program: it can do everything on your PC that you can. Install only mods from people you trust.
+
 ### Mods
 
 - [Direct Control](https://github.com/MattFor/graviteam-tactics-direct-control): fight as one tank or one soldier.
