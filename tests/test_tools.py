@@ -37,6 +37,17 @@ class Tools(unittest.TestCase):
 		run("gtdata", "unpack", tmp / "demo.flatdata", tmp / "out")
 		assert (tmp / "out/text/greeting").read_bytes() == b"hello"
 
+	def test_pack_stays_in_the_folder(self):
+		tmp = self.tmp
+		for n, kind in enumerate(["../../escaped", "..", str(tmp / "abs")[-31:], "C:\\x"]):
+			entry = struct.pack("<IIQQ", 9, 0, 0x20, 5).ljust(0x20, b"\0") + name("greeting") + name(kind) + name("loc_def")
+			pack = (b"AZP3" + struct.pack("<I", 1)).ljust(0x10, b"\0") + struct.pack("<Q", 0xC0).ljust(0x10, b"\0")
+			(tmp / "bad.flatdata").write_bytes(pack + b"hello".ljust(0x20, b"\0") + entry)
+			out = tmp / "a" / str(n) / "out"
+			run("gtdata", "unpack", tmp / "bad.flatdata", out)
+			assert [p for p in tmp.rglob("greeting") if not p.is_relative_to(tmp / "a")] == []
+			assert len([p for p in out.rglob("greeting") if p.parent.parent == out]) == 1
+
 	def test_config(self):
 		tmp = self.tmp
 		# one section "main" with the float value speed = 1.5

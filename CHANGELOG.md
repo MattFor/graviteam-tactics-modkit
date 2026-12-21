@@ -6,6 +6,10 @@
 
 - Release files carry a build provenance attestation. Check one with `gh attestation verify FILE -R MattFor/graviteam-tactics-modkit`.
 
+### Fixed
+
+- `gtdata unpack` writes only inside the folder you give it, also when a pack holds names such as `..`.
+
 ## [1.0.2] - 00:18 CET 20-12-2026
 
 ### Changed

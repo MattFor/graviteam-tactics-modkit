@@ -6,6 +6,7 @@ gtdata unpack PACK DIR   write them to DIR/TYPE/NAME
 gtdata config FILE       print a compiled config (.cfgpack, or a config taken from a pack) as text
 """
 
+import re
 import struct
 import sys
 from pathlib import Path
@@ -13,6 +14,12 @@ from pathlib import Path
 
 def text(raw):
 	return raw.split(b"\0")[0].decode("cp1251", "replace")
+
+
+def part(raw):
+	"""One path part from a name in a pack: it never leaves the folder it goes in."""
+	clean = re.sub(r"[\\/:]", "_", raw)
+	return "_" if clean in (".", "..") else clean
 
 
 def pack_entries(data):
@@ -84,10 +91,9 @@ def main():
 		if args[0] == "ls":
 			print(f"{size:9} {kind:12} {locale:8} {name}")
 		else:
-			folder = Path(args[2], kind)
+			folder = Path(args[2], part(kind))
 			folder.mkdir(parents=True, exist_ok=True)
-			# a name comes from the pack: keep it inside the folder
-			(folder / name.replace("\\", "_").replace("/", "_")).write_bytes(data[offset : offset + size])
+			(folder / part(name)).write_bytes(data[offset : offset + size])
 
 
 if __name__ == "__main__":
