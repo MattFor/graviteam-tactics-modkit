@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- Release files carry a build provenance attestation. Check one with `gh attestation verify FILE -R MattFor/graviteam-tactics-modkit`.
+
 ## [1.0.2] - 00:18 CET 20-12-2026
 
 ### Changed
