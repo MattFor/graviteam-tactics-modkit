@@ -465,6 +465,30 @@ namespace
 		}
 	}
 
+	// One line for each place of a vehicle's crew: its index, name, whether it is manned, and its weapons.
+	void cmd_crew( const char* args, char* reply, size_t size, void* )
+	{
+		writer    w{ reply, size };
+		void*     vehicle = mk::find( "i_techn", args );
+		gtm_place place;
+		if ( !vehicle )
+		{
+			w( "error: no vehicle %s", args );
+		}
+		for ( int i = 0; vehicle && !mk::vehicle_place( vehicle, i, &place ); ++i )
+		{
+			w( "%d %s %s%s", i, place.name, place.manned ? "manned" : place.soldier ? "unfit"
+			                                                                        : "empty",
+			   place.mounted ? " aims" : "" );
+			gtm_weapon weapon;
+			for ( int n = 0; !mk::vehicle_weapon( vehicle, i, n, &weapon ); ++n )
+			{
+				w( " | %s%s%s rounds %d shots %d %s", weapon.name, n < place.mounted ? "" : " loose", weapon.automatic ? " auto" : "", weapon.rounds, weapon.shots, weapon.loaded ? "loaded" : "empty" );
+			}
+			w( "\n" );
+		}
+	}
+
 	void cmd_messages( const char* args, char* reply, size_t size, void* )
 	{
 		writer    w{ reply, size };
@@ -622,6 +646,7 @@ void mk::console_init()
 	add_command( "call", "ADDRESS [ARG...]: call a function, print rax; ARG is an address, f:FLOAT or s:TEXT", cmd_call, nullptr );
 	add_command( "callf", "ADDRESS [ARG...]: the same, print the float result", cmd_call, ( void* )1 );
 	add_command( "objects", "[TEXT]: engine objects whose name holds TEXT", cmd_objects, nullptr );
+	add_command( "crew", "VEHICLE: the places of its crew and their weapons", cmd_crew, nullptr );
 	add_command( "messages", "OBJECT: message handlers of an object", cmd_messages, nullptr );
 	add_command( "links", "OBJECT: objects it links to, with the offset of each pointer", cmd_links, nullptr );
 	add_command( "control", "NAME [down|up]: trigger a control of the key binding table, such as do_pause", cmd_control, nullptr );

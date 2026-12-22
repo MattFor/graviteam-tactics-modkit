@@ -11,7 +11,7 @@ extern "C"
 {
 #endif
 
-#define GTM_API_VERSION 1
+#define GTM_API_VERSION 2
 
 	// An engine message handler. message + 0x08 is its name, message + 0x10 the time step of "tick" and "ctrl_tick".
 	typedef void ( *gtm_message_fn )( void* object, void* message, void* user );
@@ -33,8 +33,8 @@ extern "C"
 		float brake;          // 0 .. 1
 		int   aim;            // 1: the gunner lays the gun so that a shell reaches target
 		float target[3];      // a point in the world
-		int   fire;           // 1: fire the main gun as soon as a round is loaded; the crew loads the next one
-		int   fire_secondary; // 1: fire the coaxial machine gun
+		int   fire;           // 1: fire the weapon in use as soon as a round is loaded; the crew loads the next one
+		int   fire_secondary; // 1: fire the other weapon on the same mount, such as the coaxial machine gun
 		int   shell;          // 1 + the index of the shell type the crew loads next; 0 leaves the choice to the crew
 	} gtm_vehicle_input;
 
@@ -47,25 +47,55 @@ extern "C"
 		int   gear; // 0 neutral, 1.. forward, -1.. reverse
 		int   alive;
 		int   driver; // a driver is at his place
-		int   gunner; // the turret is manned
+		// from here on: the place and the weapon in use (vehicle_use), or the main gun of a vehicle that is not taken
+		int   gunner; // the place is manned, and the crew does not carry the gun
 		float turret; // rad from the hull's forward, negative left
 		float gun;    // rad, positive up
-		int   loaded; // the main gun holds a round
+		int   loaded; // the weapon holds a round
 		float reload; // seconds until it does
 		int   rounds; // rounds left of the shell type in use
-		int   shots;  // shots the main gun has fired
-		int   shell;  // index of the shell type in use, -1 without a main gun
+		int   shots;  // shots the weapon has fired
+		int   shell;  // index of the shell type in use, -1 without a weapon
 		float muzzle[3];
-		float gun_forward[3]; // where the main gun points now
-		float drop;           // metres a shell falls on the way to the target of vehicle_input; 0 for a vehicle that is not taken
+		float gun_forward[3]; // where the weapon points now
+		float drop;           // metres a shell falls on the way to the target of vehicle_input, -1 when it cannot reach it
 	} gtm_vehicle_state;
+
+	// One place of a vehicle's or gun's crew.
+	typedef struct gtm_place
+	{
+		const char* name;    // the game's name of it: "wp_gunner", "wp_mgunner", "wp_commander", "wp_driver"
+		void*       soldier; // who sits there, or NULL
+		int         manned;  // somebody fit serves its weapons
+		int         weapons; // how many weapons it has
+		int         mounted; // how many of them turn with its turret or mount; those come first, and only they can be aimed
+	} gtm_place;
+
+	enum
+	{
+		GTM_TRACKED,
+		GTM_WHEELED,
+		GTM_HALF_TRACK,
+		GTM_GUN, // its crew turns and pushes it, or it stands in one place
+		GTM_PLANE,
+		GTM_HELICOPTER
+	};
+
+	typedef struct gtm_weapon
+	{
+		const char* name;      // the game's name of it: "M3", "M1919A4"
+		int         automatic; // it fires bursts
+		int         loaded;
+		int         rounds; // rounds left of the shell type in use
+		int         shots;  // shots it has fired
+	} gtm_weapon;
 
 	// One type of ammunition a vehicle carries.
 	typedef struct gtm_shell
 	{
 		const char* name;   // the game's name of it: "M3_M61"
 		int         rounds; // rounds left
-		int         main;   // 1 when it fits the main gun
+		int         main;   // 1 when it fits the weapon in use
 	} gtm_shell;
 
 	// What the player asks of the soldier he moves. The loader applies it in every simulation step.
@@ -155,7 +185,7 @@ extern "C"
 		int ( *unit_is_players )( void* unit );
 
 		// Gives one vehicle to the player: its AI driver and gunner stop, and vehicle_input steers it.
-		// Returns -1 for an aircraft, a destroyed vehicle or NULL.
+		// Returns -1 for NULL, a vehicle without a live crew, and an aircraft that is shot down or has flown home.
 		int ( *vehicle_take )( void* vehicle );
 		void ( *vehicle_release )( void );
 
@@ -203,6 +233,50 @@ extern "C"
 		void* ( *soldier_taken )( void );
 		void ( *soldier_input )( const gtm_soldier_input* input );
 		int ( *soldier_state )( void* soldier, gtm_soldier_state* out );
+
+		// Since version 2.
+
+		// The places of a vehicle's crew, from index 0, and the weapons of a place. Both return -1 past the last one.
+		int ( *vehicle_place )( void* vehicle, int index, gtm_place* out );
+		int ( *vehicle_weapon )( void* vehicle, int place, int index, gtm_weapon* out );
+
+		// Chooses the place and the weapon of the taken vehicle that vehicle_input aims and fires. vehicle_take starts
+		// with the main gun. The rest of the crew fights on by itself. Returns -1 when there is no such weapon.
+		int ( *vehicle_use )( int place, int weapon );
+
+		// Fires any weapon of the taken vehicle once, also one that is not in use, such as a smoke launcher.
+		// The crew loads it first when it is empty, and gives up after 15 seconds. Returns -1 when there is no such weapon.
+		int ( *vehicle_fire )( int place, int weapon );
+
+		// The place a soldier has in his vehicle, or -1 when he is on foot.
+		int ( *vehicle_seat )( void* soldier );
+
+		// 1 while the player sees the battle and no menu, map, question or statistics page covers it. A mod that holds
+		// keys or the mouse must give them back while this is 0: the player needs them for the menu.
+		int ( *in_battle )( void );
+
+		// The weapons of a soldier: index 0 is the one in his hands, the next are his grenades. Returns -1 past the last one.
+		int ( *soldier_weapon )( void* soldier, int index, gtm_weapon* out );
+
+		// The taken soldier throws a grenade at the point, or as far towards it as he can. It takes a few seconds, and
+		// soldier_input waits until he is done. Returns -1 when he has none or is throwing one already.
+		int ( *soldier_throw )( const float target[3] );
+
+		// Sends a soldier on foot to a place of a vehicle or gun: he walks there and gets in. Place -1 is the free place
+		// the crew needs most. Returns -1 when the place is taken or he cannot go.
+		int ( *soldier_mount )( void* soldier, void* vehicle, int place );
+
+		// A soldier leaves his vehicle or gun. soldier_state shows him on foot once he is out.
+		int ( *soldier_dismount )( void* soldier );
+
+		// What a vehicle is: GTM_TRACKED and the others. -1 when it is none.
+		// A plane flies towards the target of vehicle_input, and the throttle changes its speed by a fifth. A helicopter
+		// turns to the target: throttle and steer move it, brake 1 climbs and brake -1 goes down.
+		int ( *vehicle_kind )( void* vehicle );
+
+		// The units of the battle one by one: class "i_techn" for vehicles and guns, "i_human" for soldiers, index from 0.
+		// NULL past the last one.
+		void* ( *unit_at )( const char* cls, int index );
 	} gtm_api;
 
 	// Called once on the game's main thread after the engine has started. Return 0 to stay loaded.

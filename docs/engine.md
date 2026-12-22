@@ -45,6 +45,16 @@ The loader is a `dinput8.dll` in the game folder. `basic_input` imports one func
 Wine load the loader, and it passes the call on to the system's DLL. It then replaces `PeekMessageA` in the import
 table of `base_main`. That gives it a call on the main thread once a frame.
 
+`dbghelp.dll` beside it is for Wine only. The first call that asks for the desktop window loads Wine's built-in
+cursors under a lock. The game makes this call from two threads at its start, and one of them holds the DLL loader's
+lock: each then waits for the other, and the process hangs. `base_main` imports `dbghelp`, so the stand-in loads before the
+second thread exists. It asks for the desktop window once, then passes every call on to the system's `dbghelp`.
+
+There is a second deadlock in libX11, on the way back to the menu. One thread loads a cursor and holds the lock of
+libX11 while it waits for the lock of the dynamic linker. Another thread unloads the Vulkan driver, holds the linker's
+lock and waits for the lock of libX11. The stand-in keeps one Vulkan instance, so the driver is never unloaded.
+Under Wine the loader also saves the DLL order for `starter_x64.exe` in the prefix's registry.
+
 ## Objects and messages
 
 One object manager owns every engine object. An object has a class and an instance name, written `class:instance`:
@@ -57,7 +67,7 @@ One object manager owns every engine object. An object has a class and an instan
 
 | Where                    | Offset                                                                               |
 |--------------------------|--------------------------------------------------------------------------------------|
-| The manager              | A pointer at `base_shell+0xcb448`                                                    |
+| The manager              | A pointer at `base_shell+0xd2458`                                                    |
 | Find an object           | Manager vtable `+0x48`: `find(manager, const char* key[2])`                          |
 | Object name              | `+0x08`, `char[0x40]`                                                                |
 | Handlers and their names | `+0x80` and `+0x98`, count at `+0x8c`                                                |
@@ -85,14 +95,28 @@ speed, side, the driver's controls, turrets, weapons and shells.
 - The gearbox stays with the engine: it shifts by itself from the direction and the gas.
 - A lever at 1 is released. A lower value slows its track, and below zero brakes or reverses it. A clutch-brake
   gearbox, such as the KV's, turns a moving tank only below zero.
-- Turrets ("heads"), weapons, shell types and crew places are arrays behind pointers in the vehicle.
-- The gunner AI aims and fires through two slots of the vehicle's vtable. The loader guards both for the player's
-  vehicle and calls the original aim function with the player's target.
+- A wheel reads only the steering value, a track only its lever. A half-track has both.
+- Turrets ("heads"), weapons, shell types and crew places are arrays behind pointers in the vehicle. A place names
+  the head it turns. Its weapons are those of that head, then its own loose ones, such as smoke launchers.
+- The gunner AI aims and fires through two slots of the vehicle's vtable. The loader guards both for the place the
+  player has and calls the original aim function with the player's target. The other places fight on.
+- A towed gun rolls when the driver AI asks for it and enough fit men stand at its trails. A mortar or a tripod gun
+  does not roll: its crew picks it up and carries it, at most 20 m at a time.
+- A march order of the squad goes on when a mod takes one of its guns: the driver AI rolls the gun on or carries it on,
+  and the gunner is not ready until it stands. The loader stops both. The same AI sends the crew out of a carrier.
+- A pillbox has no driver AI. It has a branch of its own in the vehicle step, with a hook of its own.
+- Aircraft have no flight physics. The AI fills a command with a direction and a speed, and the engine turns the
+  plane towards it. The loader changes that command.
+- A weapon works only when its man is on the right side of the hatch: outside for a roof gun, inside for a turret. The
+  loader sends him there. An animation can hold the loading up: a Ratel's missile takes 190 seconds.
+- An aircraft without an order waits, also beyond the edge of the map. The loader gives a taken one the task to fly.
 - The crew loads a shell only on request, and one round uses the request up.
 - A shell leaves along the barrel's axis. The gunner AI allows for its drop, and the loader does the same:
   `i_weapons:weapons` gives the flight time to a point from its tables, and the shell falls
   `0.5 * drop * time * time`. The drop factor is a field of the shell type: 8 for the Sherman's AP round, where
   gravity alone gives 9.8.
+- A shell type with several charges has one speed for each, and a flag for a high arc. The loader takes the strongest
+  charge that reaches the point within the elevation of the mount.
 - `i_shellphys` creates each shell and bullet with a start point, a direction and a speed.
 
 A soldier thinks in every simulation step while he is on foot: a state machine chooses where he goes, his pose and
@@ -105,7 +129,16 @@ his gait. The loader hooks each call to it.
 - Fire near a soldier raises his suppression. Above 1 he lies in panic and follows no order. The loader holds it at
   0 for the player's soldier.
 - A soldier in a vehicle, wounded or in a scripted move is left alone.
-- His weapons and shell types have the same form as a vehicle's. Index 0 is his firearm; grenades are separate.
+- His weapons and shell types have the same form as a vehicle's. Index 0 is his firearm, index 1 his grenades.
+- The engine's own throw needs a target unit. The loader plays its animation without one and lets go of the grenade
+  at the moment the animation marks.
+- To get in, he gets the vehicle and a place, walks there and sits down by himself.
+
+## Interface
+
+`i_intereff:intereff` holds the state of the battle's interface: deployment, battle or statistics, the menu, the
+message box, and the save before it leaves. `i_mapeff:mapeff` tells whether the map covers the screen. `in_battle`
+reads both. The game opens and closes the map by the height of the camera, unless a mod holds the camera.
 
 ## Drawing
 

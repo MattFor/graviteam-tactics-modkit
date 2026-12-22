@@ -21,18 +21,41 @@ namespace
 		return ( F )at<void*>( at<void*>( object, 0 ), offset );
 	}
 
-	using aim_fn  = void ( * )( void*, uint32_t, float*, float, float, float, uint8_t, uint8_t );
-	using fire_fn = bool ( * )( void*, uint32_t, uint32_t, uint32_t, void* );
+	using aim_fn   = void ( * )( void*, uint32_t, float*, float, float, float, uint8_t, uint8_t );
+	using fire_fn  = bool ( * )( void*, uint32_t, uint32_t, uint32_t, void* );
+	using hatch_fn = uint8_t ( * )( void*, uint32_t, uint8_t );
+	using leave_fn = void ( * )( void*, void*, float, uint8_t, char );
 
-	void*             taken; // the vehicle the player drives
-	char              taken_name[64];
-	uint32_t          gunner; // its gunner's place
+	void*    taken; // the vehicle the player drives
+	char     taken_name[64];
+	uint32_t main_place( void* v );
+	struct
+	{
+		uint32_t place, weapon; // the player has this place of the crew, and this weapon of it
+	} use;
+	struct
+	{
+		uint32_t place, weapon;
+		float    seconds;      // the request lasts this long: the weapon may need to load first
+	} extra;                   // one shot asked for by vehicle_fire
+	float             ripple;  // seconds until the next tube of a rocket launcher fires
+	bool              turning; // the crew of a gun turns it towards the aim point
 	gtm_vehicle_input input;
 	void ( *ai_drive )( void*, float );
-	char*   physic; // adv_physic
-	float   fallen; // metres the shell falls on the way to the aim point
-	aim_fn  ai_aim;
-	fire_fn ai_fire;
+	char*  physic; // adv_physic
+	float  fallen; // metres the shell falls on the way to the aim point, -1 when it cannot reach
+	aim_fn ai_aim;
+	float  height; // metres over the ground the player keeps his helicopter at
+	void ( *ai_plane )( void*, char*, float );
+	void ( *ai_helicopter )( void*, float );
+	uint8_t ( *ai_avoid )( void*, float*, float*, float*, uint8_t* );
+	float    wheel; // the steering wheel now, -0.5..0.5
+	float    stood; // seconds since the taken gun last rolled
+	fire_fn  ai_fire;
+	hatch_fn ai_hatch;
+	leave_fn ai_leave;
+	void ( *ai_carry )( void*, float*, float* );
+	void ( *ai_pillbox )( void*, float );
 
 	float clamp( float value, float low, float high )
 	{
@@ -40,20 +63,146 @@ namespace
 		                                        : value;
 	}
 
-	// The head and weapon of the gunner's place, or null.
+	float speed_of( void* v )
+	{
+		float *velocity = &at<float>( v, build::unit_velocity ), *forward = &at<float>( v, build::unit_forward );
+		return velocity[0] * forward[0] + velocity[1] * forward[1] + velocity[2] * forward[2];
+	}
+
+	bool is_vehicle( void* v )
+	{
+		return v && mk::readable( v, build::techn_size ) && slot<char ( * )( void* )>( v, build::unit_vt_is_techn )( v );
+	}
+
+	// The level way to the aim point, or ahead without one.
+	void way( void* v, float out[2] )
+	{
+		float *position = &at<float>( v, build::unit_position ), *forward = &at<float>( v, build::unit_forward );
+		out[0] = input.aim ? input.target[0] - position[0] : forward[0] * 100;
+		out[1] = input.aim ? input.target[2] - position[2] : forward[2] * 100;
+	}
+
+	char* place_of( void* v, uint32_t place )
+	{
+		return place < at<uint32_t>( v, build::techn_places + 0xc ) ? at<char*>( v, build::techn_places ) + place * build::place_size : nullptr;
+	}
+
+	// The turret or mount a place turns, or null.
 	void* head_of( void* v, uint32_t place )
 	{
-		if ( place >= at<uint32_t>( v, build::techn_places + 0xc ) )
-		{
-			return nullptr;
-		}
-		uint32_t index = at<uint32_t>( at<char*>( v, build::techn_places ) + place * build::place_size, build::place_head );
+		char*    seat  = place_of( v, place );
+		uint32_t index = seat ? at<uint32_t>( seat, build::place_head ) : ~0u;
 		return index < at<uint32_t>( v, build::techn_heads + 0xc ) ? at<char*>( v, build::techn_heads ) + index * build::head_size : nullptr;
 	}
 
-	void* weapon_of( void* head, uint32_t index )
+	// How many weapons turn with the head of a place.
+	uint32_t mounted( void* v, uint32_t place )
 	{
-		return head && index < at<uint32_t>( head, build::head_weapons + 0xc ) ? at<void**>( head, build::head_weapons )[index] : nullptr;
+		void* head = head_of( v, place );
+		return head ? at<uint32_t>( head, build::head_weapons + 0xc ) : 0;
+	}
+
+	// The weapons of a place in the engine's order: first those on its head, then the others, such as smoke launchers.
+	void* weapon_of( void* v, uint32_t place, uint32_t index )
+	{
+		uint32_t on_head = mounted( v, place );
+		if ( index < on_head )
+		{
+			return at<void**>( head_of( v, place ), build::head_weapons )[index];
+		}
+		char* seat = place_of( v, place );
+		return seat && index - on_head < at<uint32_t>( seat, build::place_weapons + 0xc ) ? at<void**>( seat, build::place_weapons )[index - on_head] : nullptr;
+	}
+
+	// The turret that carries the mount of a place, such as a commander's machine gun, or null.
+	void* carrier_of( void* v, uint32_t place )
+	{
+		void* head   = head_of( v, place );
+		void* turret = head_of( v, main_place( v ) );
+		void* nodes  = at<void*>( physic, build::model_nodes );
+		if ( !head || !turret || head == turret || !nodes )
+		{
+			return nullptr;
+		}
+		uint32_t node = at<uint32_t>( head, build::head_node );
+		for ( int depth = 0; node != ~0u && depth < 16; ++depth )
+		{
+			slot<void ( * )( void*, uint32_t*, uint32_t )>( nodes, build::nodes_vt_parent )( nodes, &node, node );
+			if ( node == at<uint32_t>( turret, build::head_node ) )
+			{
+				return turret;
+			}
+		}
+		return nullptr;
+	}
+
+	const char* name_of( void* weapon )
+	{
+		const char* name = at<const char*>( at<void*>( weapon, build::weapon_def ), build::weapon_def_name );
+		return name ? name : "";
+	}
+
+	bool automatic( void* weapon )
+	{
+		return at<uint32_t>( at<void*>( weapon, build::weapon_def ), build::weapon_def_flags ) & 1;
+	}
+
+	bool manned( void* v, uint32_t place )
+	{
+		if ( void* head = head_of( v, place ) )
+		{
+			return at<uint8_t>( head, build::head_manned );
+		}
+		char* seat = place_of( v, place );
+		void* man  = seat ? at<void*>( seat, build::place_soldier ) : nullptr;
+		return man && at<float>( man, build::human_health ) >= 0.5f;
+	}
+
+	// He is fit, but on the wrong side of the hatch for his weapon: hatch() moves him for the player.
+	bool behind_hatch( void* v, uint32_t place )
+	{
+		char* seat   = place_of( v, place );
+		void* man    = seat ? at<void*>( seat, build::place_soldier ) : nullptr;
+		void* weapon = weapon_of( v, place, 0 );
+		return man && weapon && head_of( v, place ) && at<uint8_t>( seat, build::place_out ) != at<uint8_t>( weapon, build::weapon_hatch ) && slot<bool ( * )( void* )>( man, build::human_vt_fit )( man ) && slot<bool ( * )( void* )>( man, build::human_vt_ready )( man );
+	}
+
+	// Seconds until the weapon holds a round. The loading animation of a missile takes minutes.
+	float until_loaded( void* v, void* weapon )
+	{
+		uint32_t types = at<uint32_t>( v, build::techn_shells + 0xc );
+		if ( at<uint32_t>( weapon, build::weapon_loaded ) < types )
+		{
+			return 0;
+		}
+		float    left  = fmaxf( at<float>( weapon, build::weapon_fetch ), 0 ) + fmaxf( at<float>( weapon, build::weapon_reload ), 0 );
+		uint32_t index = at<uint32_t>( weapon, build::weapon_motion );
+		if ( index < at<uint32_t>( v, build::techn_motions + 0xc ) )
+		{
+			char*    motion = at<char*>( v, build::techn_motions ) + index * build::motion_size;
+			uint32_t steps  = at<uint32_t>( motion, build::motion_steps + 0xc );
+			if ( steps && at<uint32_t>( motion, build::motion_shell ) < types )
+			{
+				left = fmaxf( left, at<float>( at<char*>( motion, build::motion_steps ) + ( steps - 1 ) * build::motion_step_size, build::motion_step_start ) - at<float>( motion, build::motion_time ) );
+			}
+		}
+		return left;
+	}
+
+	uint32_t place_named( void* v, const char* name )
+	{
+		return slot<uint32_t ( * )( void*, const char* )>( v, build::techn_vt_place )( v, name );
+	}
+
+	// The place that serves the main gun, else the first with a weapon it can aim.
+	uint32_t main_place( void* v )
+	{
+		uint32_t gunner = place_named( v, "wp_gunner" );
+		for ( uint32_t i = 0; !mounted( v, gunner ) && i < at<uint32_t>( v, build::techn_places + 0xc ); ++i )
+		{
+			gunner = mounted( v, i ) ? i : gunner;
+		}
+		return gunner;
 	}
 
 	// A vehicle and a soldier keep their shell types in the same form: shells is techn_shells or human_shells.
@@ -75,8 +224,8 @@ namespace
 
 	bool fits( void* owner, uint32_t type, void* weapon, uintptr_t shells = build::techn_shells )
 	{
-		void* def = at<void*>( shell_at( owner, shells, type ), build::shell_def );
-		return !strcmp( at<const char*>( def, build::shell_def_weapon ), at<const char*>( at<void*>( weapon, build::weapon_def ), build::weapon_def_name ) );
+		const char* wanted = at<const char*>( at<void*>( shell_at( owner, shells, type ), build::shell_def ), build::shell_def_weapon );
+		return wanted && !strcmp( wanted, name_of( weapon ) );
 	}
 
 	// The first shell type that fits the weapon and has rounds left.
@@ -106,33 +255,45 @@ namespace
 		return ~0u;
 	}
 
-	// Metres the shell in use falls on its way along direction, from the engine's own flight tables.
-	float fall( void* owner, void* gun, const float* direction, uintptr_t shells = build::techn_shells )
+	// Metres the shell in use falls on its way along direction, from the engine's own flight tables, or -1 when it
+	// cannot reach. Sets the strongest charge that gets there; head limits the elevation when it is not null.
+	float fall( void* owner, void* gun, const float* direction, void* head, uintptr_t shells = build::techn_shells )
 	{
-		uint32_t shell = shell_in_use( owner, gun, shells );
-		if ( shell == ~0u )
+		uint32_t shell   = shell_in_use( owner, gun, shells );
+		void*    weapons = at<void*>( physic, build::physic_weapons );
+		void*    weapon  = at<void*>( gun, build::weapon_def );
+		void*    def     = shell != ~0u ? at<void*>( shell_at( owner, shells, shell ), build::shell_def ) : nullptr;
+		if ( !def || !weapon || !weapons )
 		{
 			return 0;
 		}
-		void* def     = at<void*>( shell_at( owner, shells, shell ), build::shell_def );
-		void* weapon  = at<void*>( gun, build::weapon_def );
-		void* weapons = at<void*>( physic, build::physic_weapons );
-		if ( !def || !weapon || !weapons || !at<uint32_t>( def, build::shell_def_charges ) )
-		{
-			return 0;
-		}
+		uint8_t  high    = at<uint32_t>( def, build::shell_def_flags ) >> 15 & 1;
 		uint32_t charges = at<uint32_t>( def, build::shell_def_charges );
-		uint32_t charge  = at<uint32_t>( gun, build::weapon_charge ) < charges ? at<uint32_t>( gun, build::weapon_charge ) : charges - 1;
-		float    speed   = at<float>( def, build::shell_def_speeds + charge * 4 ) * at<float>( weapon, build::weapon_def_speed );
 		float    flat    = sqrtf( direction[0] * direction[0] + direction[2] * direction[2] );
-		float    seconds = slot<float ( * )( void*, void*, void*, float, float, float, uint8_t, uint8_t )>( weapons, build::weapons_vt_flight )( weapons, weapon, def, speed, flat, direction[1], 0, 1 );
-		return seconds > 0 ? 0.5f * at<float>( def, build::shell_def_drop ) * seconds * seconds : 0;
+		// a howitzer cannot drop its shell on a near point: it fires straight at that
+		for ( uint32_t i = 0; i < charges * ( high + 1u ); ++i )
+		{
+			uint32_t charge  = charges - 1 - i % charges;
+			uint8_t  arc     = high && i < charges;
+			float    speed   = at<float>( def, build::shell_def_speeds + charge * 4 ) * at<float>( weapon, build::weapon_def_speed );
+			float    seconds = slot<float ( * )( void*, void*, void*, float, float, float, uint8_t, uint8_t )>( weapons, build::weapons_vt_flight )( weapons, weapon, def, speed, flat, direction[1], arc, 1 );
+			float    drop    = 0.5f * fabsf( at<float>( def, build::shell_def_drop ) ) * seconds * seconds;
+			float    down    = -atan2f( direction[1] + drop, flat );
+			// a gun that fires only straight takes its last charge anyway: its hull may lean
+			if ( seconds > 0 && ( ( !charge && !high ) || !head || ( down >= at<float>( head, build::head_highest ) && down <= at<float>( head, build::head_lowest ) ) ) )
+			{
+				at<uint32_t>( gun, build::weapon_charge ) = charge;
+				return drop;
+			}
+		}
+		return -1;
 	}
 
 	// The crew loads a shell only on request, and one round uses the request up: ask again.
 	// The type is the player's choice, else the type fired last, else the first that has rounds.
-	void keep_loaded( void* v, void* gun )
+	void keep_loaded( void* v, uint32_t place, uint32_t index )
 	{
+		void*    gun   = weapon_of( v, place, index );
 		uint32_t types = at<uint32_t>( v, build::techn_shells + 0xc );
 		if ( at<uint32_t>( gun, build::weapon_loaded ) < types || at<uint32_t>( gun, build::weapon_requested ) < types )
 		{
@@ -149,35 +310,256 @@ namespace
 		}
 		if ( shell < types )
 		{
-			slot<void ( * )( void*, uint32_t, uint32_t, uint32_t, float, uint32_t, uint8_t )>( v, build::techn_vt_ammo )( v, gunner, 0, shell, 0, 0, 0 );
+			uint32_t charge = at<uint32_t>( gun, build::weapon_charge );
+			slot<void ( * )( void*, uint32_t, uint32_t, uint32_t, float, uint32_t, uint8_t )>( v, build::techn_vt_ammo )( v, place, index, shell, 0, charge, 0 );
 		}
 	}
 
-	bool loaded( void* v, uint32_t weapon )
+	// The mount in use turns only a little on its turret: the turret follows the player too.
+	bool leads( void* v )
 	{
-		uint32_t shell;
-		return slot<bool ( * )( void*, uint32_t, uint32_t, uint32_t* )>( v, build::techn_vt_loaded )( v, gunner, weapon, &shell );
+		return carrier_of( v, use.place ) && at<float>( head_of( v, use.place ), build::head_half ) < 3;
 	}
 
-	// The same request the engine's own fire code makes, without a target unit.
-	void shoot( void* v, void* weapon, uint32_t shots )
+	// Fires one round, or a burst of an automatic weapon. Returns false when the weapon cannot fire now.
+	bool fire_weapon( void* v, uint32_t place, uint32_t index )
 	{
+		void* weapon                              = weapon_of( v, place, index );
+		at<uint8_t>( v, build::techn_bombs_free ) = at<uint32_t>( v, build::techn_aircraft ) != 0;
+		keep_loaded( v, place, index );
+		if ( at<uint32_t>( weapon, build::weapon_loaded ) >= at<uint32_t>( v, build::techn_shells + 0xc ) || at<uint32_t>( weapon, build::weapon_pending ) )
+		{
+			return false;
+		}
+		uint32_t shots = automatic( weapon ) ? 5 : 1;
+		if ( weapon != at<char*>( v, build::techn_weapons ) + at<uint32_t>( v, build::techn_main_weapon ) * build::techn_weapon_size )
+		{
+			( ( void ( * )( void*, void*, uint32_t, void* ) )( physic + build::techn_fire_burst ) )( v, weapon, shots, nullptr );
+			return true;
+		}
+		// the engine's request reads the target of the main gun, and the player has none: do its steps here
 		at<uint32_t>( weapon, build::weapon_shots + 4 ) = 0;
 		at<void*>( weapon, build::weapon_target )       = nullptr;
 		at<uint32_t>( weapon, build::weapon_pending )   = shots;
 		at<float>( v, build::techn_fire_timer )         = 30.0f;
+		( ( void ( * )( void*, void*, int, int ) )( physic + build::techn_fire_round ) )( v, weapon, 0, 0 );
+		return true;
+	}
+
+	// Pulls the trigger of a weapon and of its twins on the same head. Tubes of a rocket launcher fire one after the other.
+	void trigger( void* v, uint32_t index )
+	{
+		const char* name = name_of( weapon_of( v, use.place, index ) );
+		if ( index >= mounted( v, use.place ) )
+		{
+			fire_weapon( v, use.place, index );
+			return;
+		}
+		for ( uint32_t i = 0; i < mounted( v, use.place ); ++i )
+		{
+			void* weapon = weapon_of( v, use.place, i );
+			if ( strcmp( name_of( weapon ), name ) )
+			{
+				continue;
+			}
+			if ( automatic( weapon ) )
+			{
+				fire_weapon( v, use.place, i );
+			}
+			else if ( ripple <= 0 && fire_weapon( v, use.place, i ) )
+			{
+				ripple = 0.5f;
+			}
+		}
+	}
+
+	// The first weapon on the head that is of another kind than the one in use: the coaxial machine gun of a tank.
+	uint32_t second_weapon( void* v )
+	{
+		const char* name = name_of( weapon_of( v, use.place, use.weapon ) );
+		for ( uint32_t i = 0; i < mounted( v, use.place ); ++i )
+		{
+			if ( strcmp( name_of( weapon_of( v, use.place, i ) ), name ) )
+			{
+				return i;
+			}
+		}
+		return ~0u;
+	}
+
+	// A mortar or a gun on a tripod: its crew turns it on the spot, or picks it up and carries it 15 m towards the aim
+	// point, back or to a side.
+	void lift( void* v, float ahead, float turn, bool to_aim, float dt )
+	{
+		float* position = &at<float>( v, build::unit_position );
+		if ( to_aim )
+		{
+			alignas( 16 ) float by[16] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
+			( ( void ( * )( float*, float ) )( physic + build::techn_turn ) )( by, -turn * dt );
+			( ( void ( * )( float*, float* ) )( physic + build::techn_multiply ) )( &at<float>( v, build::unit_matrix ), by );
+			at<float>( v, build::techn_sleep_timer ) = -0.5f;
+			return;
+		}
+		float look[2];
+		way( v, look );
+		float length = hypotf( look[0], look[1] );
+		float go     = hypotf( ahead, turn );
+		if ( go < 0.01f || length < 1 )
+		{
+			return;
+		}
+		look[0] /= length, look[1] /= length;
+		float               side         = -turn;
+		alignas( 16 ) float point[4]     = { position[0] + ( look[0] * ahead + look[1] * side ) / go * 15, position[1], position[2] + ( look[1] * ahead - look[0] * side ) / go * 15, position[3] };
+		alignas( 16 ) float direction[4] = { look[0], 0, look[1], 0 };
+		if ( void* land = mk::find( "i_landbase", "landbase" ) )
+		{
+			point[1] = slot<float ( * )( void*, float* )>( land, build::landbase_vt_height )( land, point );
+		}
+		( ( void ( * )( void*, float*, float* ) )( physic + build::techn_carry ) )( v, point, direction );
+	}
+
+	// The crew of a towed gun turns it with the steering keys, or by itself when the aim point is outside the traverse,
+	// and pushes it with the throttle.
+	void roll( void* v, float dt )
+	{
+		if ( at<uint8_t>( v, build::techn_carried ) || at<uint8_t>( v, build::techn_pillbox ) )
+		{
+			turning = false;
+			return;
+		}
+		uint32_t men  = at<uint32_t>( v, build::techn_men );
+		float    turn = -clamp( input.steer, -1, 1 );
+		float    push = clamp( input.throttle, -1, 1 );
+		void*    head = head_of( v, use.place );
+		float    off  = 0;
+		if ( input.aim && head )
+		{
+			float *position = &at<float>( v, build::unit_position ), *forward = &at<float>( v, build::unit_forward ), *right = &at<float>( v, build::unit_forward + 0x10 );
+			float  ahead = 0, side = 0;
+			for ( int i = 0; i < 3; ++i )
+			{
+				ahead += ( input.target[i] - position[i] ) * forward[i];
+				side += ( input.target[i] - position[i] ) * right[i];
+			}
+			off     = remainderf( atan2f( side, ahead ) - at<float>( head, build::head_middle ), 6.2831853f );
+			turning = fabsf( off ) > at<float>( head, build::head_half ) * ( turning ? 0.3f : 0.98f );
+		}
+		else
+		{
+			turning = false;
+		}
+		if ( turning && turn == 0 && push == 0 )
+		{
+			turn = off > 0 ? -1.0f : 1.0f;
+		}
+		if ( at<uint8_t>( v, build::techn_immobile ) )
+		{
+			turning = turning && push == 0 && input.steer == 0 && !at<uint8_t>( v, build::techn_fixed );
+			lift( v, push, turning || input.steer != 0 ? turn : 0, turning, dt );
+			return;
+		}
+		turn                                      = men >= at<uint32_t>( v, build::techn_turn_men ) ? turn : 0;
+		push                                      = men >= at<uint32_t>( v, build::techn_push_men ) ? push : 0;
+		bool rolls                                = fabsf( turn ) > 0.01f || fabsf( push ) > 0.01f;
+		at<uint8_t>( v, build::techn_rolling )    = rolls;
+		at<float>( v, build::techn_stood )        = rolls ? 0.0f : stood; // an order of the squad to move holds it at 0
+		at<uint8_t>( v, build::techn_small_turn ) = 0;
+		at<float>( v, build::techn_roll_turn )    = turn * 0.5f;
+		at<float>( v, build::techn_roll_speed )   = push * at<float>( v, build::techn_push_speed );
+		at<float>( v, build::techn_brake )        = rolls ? 0.0f : 1.0f;
+		if ( rolls )
+		{
+			at<float>( v, build::techn_trails_time ) = 3.0f;
+			at<float>( v, build::techn_sleep_timer ) = 0;
+			at<uint8_t>( v, build::techn_asleep )    = 0;
+		}
+	}
+
+	// Metres to the edge of the map, negative beyond it.
+	float edge( float x, float z )
+	{
+		alignas( 16 ) float point[4] = { x, 0, z, 1 };
+		return ( ( float ( * )( void*, const float* ) )( physic + build::map_edge ) )( nullptr, point );
+	}
+
+	// Runs in the flight step, after the AI has chosen where the plane goes.
+	void plane( void* v, char* command, float dt )
+	{
+		if ( v == taken && input.aim && !at<uint32_t>( v, build::techn_flight ) )
+		{
+			float* position = &at<float>( v, build::unit_position );
+			float  way[4]   = { input.target[0] - position[0], input.target[1] - position[1], input.target[2] - position[2], 0 };
+			if ( edge( position[0], position[2] ) < 0 )
+			{
+				// beyond the edge it turns back: up the slope of the distance
+				way[0] = edge( position[0] + 50, position[2] ) - edge( position[0] - 50, position[2] );
+				way[2] = edge( position[0], position[2] + 50 ) - edge( position[0], position[2] - 50 );
+				way[1] = 0;
+			}
+			float length = sqrtf( way[0] * way[0] + way[1] * way[1] + way[2] * way[2] );
+			for ( int i = 0; i < 4 && length > 0.01f; ++i )
+			{
+				at<float>( command, build::plane_direction + ( uintptr_t )i * 4 ) = way[i] / length;
+			}
+			at<float>( command, build::plane_speed )           = at<float>( v, build::techn_cruise ) * ( 1 + 0.2f * clamp( input.throttle, -1, 1 ) );
+			at<float>( command, build::plane_roll )            = 0;
+			at<float>( command, build::plane_roll + 4 )        = 0;
+			at<uint16_t>( command, build::plane_by_direction ) = 1; // and the ground avoidance stays on
+		}
+		ai_plane( v, command, dt );
+	}
+
+	void helicopter( void* v, float dt )
+	{
+		if ( v == taken && !at<uint32_t>( v, build::techn_flight ) )
+		{
+			float *position = &at<float>( v, build::unit_position ), *goal = &at<float>( v, build::techn_flight_point );
+			float  ahead[2];
+			way( v, ahead );
+			float length = hypotf( ahead[0], ahead[1] );
+			float go = clamp( input.throttle, -1, 1 ) * 300, side = clamp( input.steer, -1, 1 ) * 150;
+			if ( length > 1 )
+			{
+				goal[0] = position[0] + ( ahead[0] * go + ahead[1] * side ) / length;
+				goal[2] = position[2] + ( ahead[1] * go - ahead[0] * side ) / length;
+			}
+			goal[1]                                    = position[1];
+			height                                     = clamp( height + clamp( input.brake, -1, 1 ) * 15 * dt, 8, 400 );
+			at<float>( v, build::techn_flight_height ) = height;
+			at<uint8_t>( v, build::techn_hover )       = 1;
+		}
+		ai_helicopter( v, dt );
+	}
+
+	// The nose follows the player's aim, wherever the helicopter goes.
+	uint8_t avoid( void* v, float* point, float* over_ground, float* nose, uint8_t* ground )
+	{
+		uint8_t danger = ai_avoid( v, point, over_ground, nose, ground );
+		if ( v == taken && input.aim && !at<uint32_t>( v, build::techn_flight ) )
+		{
+			nose[0] = input.target[0] - at<float>( v, build::unit_position );
+			nose[2] = input.target[2] - at<float>( v, build::unit_position + 8 );
+		}
+		return danger;
 	}
 
 	// Runs in the vehicle's simulation step, right after its AI driver and before the physics.
-	void apply( void* v )
+	void apply( void* v, float dt )
 	{
-		if ( at<uint8_t>( v, build::techn_driver_present ) )
+		uint32_t tracks  = at<uint32_t>( v, build::techn_track_count );
+		bool     steered = at<uint8_t>( v, build::techn_steered_wheel );
+		if ( at<uint8_t>( v, build::techn_manual ) || at<uint8_t>( v, build::techn_immobile ) )
+		{
+			roll( v, dt );
+		}
+		else if ( at<uint8_t>( v, build::techn_driver_present ) && !at<uint32_t>( v, build::techn_aircraft ) )
 		{
 			float throttle = clamp( input.throttle, -1, 1 );
 			float steer    = clamp( input.steer, -1, 1 );
 			bool  drive    = fabsf( throttle ) > 0.01f;
-			bool  turn     = fabsf( steer ) > 0.01f;
-			// a tracked vehicle turns on the spot in first gear when there is no throttle
+			// a tracked vehicle turns on the spot in first gear when there is no throttle; one with steered wheels cannot
+			bool turn                                         = fabsf( steer ) > 0.01f && tracks && !steered;
 			at<uint8_t>( v, build::techn_engine_request )     = 1;
 			at<uint8_t>( v, build::techn_engine_request + 1 ) = 1;
 			at<uint8_t>( v, build::techn_starter )            = !at<uint8_t>( v, build::techn_running );
@@ -187,69 +569,143 @@ namespace
 			                                                                                     : 0.1f;
 			at<float>( v, build::techn_clutch )               = drive || turn ? 0.0f : 1.0f;
 			at<float>( v, build::techn_brake )                = clamp( input.brake, 0, 1 );
-			at<float>( v, build::techn_steer )                = steer;
+			// the wheels turn at the pace of the crew AI and as far
+			wheel                              = clamp( steer * 0.5f, wheel - dt, wheel + dt );
+			at<float>( v, build::techn_steer ) = steered ? wheel : steer;
 			// a pulled lever slows its track; below zero it brakes or reverses it. A clutch-brake gearbox (KV) turns only below zero
-			float pull                               = 1.0f - ( drive ? 1.5f : 2.0f ) * fabsf( steer );
+			float pull = 1.0f - ( drive ? 1.5f : 2.0f ) * fabsf( steer );
+			if ( steered )
+			{
+				// a half-track that stands does not reverse a track against its wheels
+				pull = fmaxf( pull, 0.3f - 1.3f * clamp( fabsf( speed_of( v ) ) * 0.667f, 0, 1 ) );
+			}
 			at<float>( v, build::techn_lever_left )  = steer < 0 ? pull : 1.0f;
 			at<float>( v, build::techn_lever_right ) = steer > 0 ? pull : 1.0f;
 			at<float>( v, build::techn_sleep_timer ) = 0;
 			at<uint8_t>( v, build::techn_asleep )    = 0;
 		}
-		void* head = head_of( v, gunner );
-		if ( !head || at<uint8_t>( v, build::techn_destroyed ) || !at<uint8_t>( head, build::head_manned ) )
+		if ( extra.seconds > 0 && manned( v, extra.place ) && fire_weapon( v, extra.place, extra.weapon ) )
+		{
+			extra.seconds = 0;
+		}
+		void* gun = weapon_of( v, use.place, use.weapon );
+		if ( gun && ai_hatch && head_of( v, use.place ) )
+		{
+			ai_hatch( v, use.place, at<uint8_t>( gun, build::weapon_hatch ) );
+		}
+		if ( !gun || at<uint8_t>( v, build::techn_carried ) || !manned( v, use.place ) )
 		{
 			return;
 		}
-		void* gun = weapon_of( head, 0 );
+		void* head = head_of( v, use.place );
 		float muzzle[4];
-		if ( input.aim && slot<bool ( * )( void*, uint32_t, uint32_t, float* )>( v, build::techn_vt_muzzle )( v, gunner, 0, muzzle ) )
+		if ( input.aim && head && slot<bool ( * )( void*, uint32_t, uint32_t, float* )>( v, build::techn_vt_muzzle )( v, use.place, use.weapon, muzzle ) )
 		{
 			float direction[4] = { input.target[0] - muzzle[0], input.target[1] - muzzle[1], input.target[2] - muzzle[2], 0 };
 			float range        = sqrtf( direction[0] * direction[0] + direction[1] * direction[1] + direction[2] * direction[2] );
 			// the gun fires along its axis: aim above the point by what the shell falls on the way, as the crew AI does
-			fallen = gun ? fall( v, gun, direction ) : 0;
-			direction[1] += fallen;
+			fallen = fall( v, gun, direction, head );
+			direction[1] += fallen > 0 ? fallen : 0;
 			// a short hold: the crew takes the turret back when the mod stops sending input
-			ai_aim( v, gunner, direction, 0.25f, 0, 0, 1, 0 );
-			slot<void ( * )( void*, uint32_t, float )>( v, build::techn_vt_range )( v, gunner, range );
+			ai_aim( v, use.place, direction, 0.25f, 0, 0, 1, 0 );
+			if ( leads( v ) )
+			{
+				ai_aim( v, main_place( v ), direction, 0.25f, 0, 0, 1, 0 );
+			}
+			slot<void ( * )( void*, uint32_t, float )>( v, build::techn_vt_range )( v, use.place, range );
 		}
-		if ( gun )
+		keep_loaded( v, use.place, use.weapon );
+		if ( input.fire )
 		{
-			keep_loaded( v, gun );
+			trigger( v, use.weapon );
 		}
-		if ( input.fire && gun && loaded( v, 0 ) )
+		uint32_t second = input.fire_secondary ? second_weapon( v ) : ~0u;
+		if ( second != ~0u )
 		{
-			shoot( v, gun, 1 );
-			( ( void ( * )( void*, void*, int, int ) )( physic + build::techn_fire_round ) )( v, gun, 0, 0 );
+			trigger( v, second );
 		}
-		void* coaxial = weapon_of( head, 1 );
-		if ( input.fire_secondary && coaxial && at<uint32_t>( coaxial, build::weapon_pending ) == 0 )
+	}
+
+	void step( void* techn, float dt )
+	{
+		if ( techn == taken )
 		{
-			shoot( v, coaxial, 5 ); // an automatic weapon fires its pending shots by itself
+			if ( at<uint32_t>( techn, build::techn_aircraft ) && at<uint32_t>( techn, build::techn_task ) == 1 )
+			{
+				at<uint32_t>( techn, build::techn_task ) = 2; // an aircraft without an order waits in the air or beyond the edge
+			}
+			ripple -= dt;
+			extra.seconds -= dt;
+			apply( techn, dt );
 		}
 	}
 
 	void drive( void* techn, float dt )
 	{
-		ai_drive( techn, dt );
 		if ( techn == taken )
 		{
-			apply( techn );
+			stood = at<float>( techn, build::techn_stood );
 		}
+		ai_drive( techn, dt );
+		step( techn, dt );
 	}
 
-	// The crew AI aims and fires through these two vtable slots. It must not fight the player.
-	void aim_guard( void* techn, uint32_t place, float* direction, float hold, float amplitude, float rate, uint8_t no_wait, uint8_t hold_elevation )
+	void pillbox( void* techn, float dt )
 	{
-		if ( techn != taken || place != gunner )
+		ai_pillbox( techn, dt );
+		step( techn, dt );
+	}
+
+	// The crew AI aims and fires through these two vtable slots. It must not fight the player, but the rest of the crew
+	// goes on: two places can share one head.
+	bool players( void* techn, uint32_t other )
+	{
+		return techn == taken && ( other == use.place || ( head_of( techn, other ) && head_of( techn, other ) == head_of( techn, use.place ) ) );
+	}
+
+	void aim_guard( void* techn, uint32_t from, float* direction, float hold, float amplitude, float rate, uint8_t no_wait, uint8_t hold_elevation )
+	{
+		if ( !players( techn, from ) && !( techn == taken && leads( techn ) && head_of( techn, from ) == carrier_of( techn, use.place ) ) )
 		{
-			ai_aim( techn, place, direction, hold, amplitude, rate, no_wait, hold_elevation );
+			ai_aim( techn, from, direction, hold, amplitude, rate, no_wait, hold_elevation );
 		}
 	}
 
-	bool fire_guard( void* techn, uint32_t place, uint32_t weapon, uint32_t shots, void* target )
+	uint8_t hatch_guard( void* techn, uint32_t place, uint8_t out )
 	{
-		return techn == taken && place == gunner ? false : ai_fire( techn, place, weapon, shots, target );
+		return techn == taken && place == use.place && head_of( techn, place ) ? at<uint8_t>( place_of( techn, place ), build::place_out ) : ai_hatch( techn, place, out );
+	}
+
+	// A squad under way carries its mortar on, step after step: the crew would never set it up for the player.
+	void carry_guard( void* techn, float* point, float* direction )
+	{
+		if ( techn != taken )
+		{
+			ai_carry( techn, point, direction );
+		}
+	}
+
+	// The AI of a squad sends its men out of a carrier: the driver and the men at the weapons stay with the player.
+	bool stays( void* techn, uint32_t seat )
+	{
+		char* place     = place_of( techn, seat );
+		bool  passenger = !place || at<uint32_t>( place, build::place_flags ) & 0x400 || at<uint32_t>( place, build::place_kind ) == 5;
+		return ( !passenger || mounted( techn, seat ) ) && !at<uint8_t>( techn, build::techn_given_up );
+	}
+
+	void leave_guard( void* man, void* techn, float delay, uint8_t at_exit, char force )
+	{
+		int seat = -1;
+		if ( techn && techn == taken && !force && slot<void* ( * )( void*, int* )>( man, build::unit_vt_vehicle )( man, &seat ) == techn && stays( techn, ( uint32_t )seat ) )
+		{
+			return;
+		}
+		ai_leave( man, techn, delay, at_exit, force );
+	}
+
+	bool fire_guard( void* techn, uint32_t from, uint32_t index, uint32_t shots, void* target )
+	{
+		return players( techn, from ) ? false : ai_fire( techn, from, index, shots, target );
 	}
 
 	// The player's soldier. He gets orders in the form the game's own code gives them, each for about a second,
@@ -257,11 +713,21 @@ namespace
 	void*             soldier;
 	char              soldier_name[64];
 	gtm_soldier_input walk;
+	bool              held;    // the trigger, in the last step
 	bool              sent;    // the loader gave him the walk he is on
 	float             goal[4]; // where that walk goes
 	void ( *ai_think )( void*, float );
+	void ( *ai_attack )( void*, float );
+	struct
+	{
+		float    target[3];
+		uint32_t weapon;
+		float    seconds; // until he gives up, or after the throw until he has the weapon in his hands again
+		bool     gone;
+	} grenade;
 
 	constexpr uint32_t pose_stay = 0x1, pose_lie = 0x2, pose_move = 0x4, pose_fast = 0x8, pose_still = 0x10, pose_dead = 0x100;
+	constexpr uint32_t pose_fire = 0x20 | 0x100000, pose_throw = 0x400;
 	constexpr uint32_t pose_panic = 0x40000;                                     // order() ends it: a soldier in panic can be taken
 	constexpr uint32_t pose_unfit = 0x200 | 0x800 | 0x1000 | 0x20000 | 0x200000; // swims, gives up, wounded, burns, stunned
 
@@ -270,9 +736,56 @@ namespace
 		return at<uint8_t>( h, build::human_on_foot ) && !at<void*>( h, build::human_vehicle ) && !at<uint8_t>( h, build::human_scripted ) && at<float>( h, build::human_health ) >= 0.5f && !( at<uint32_t>( h, build::human_pose ) & ( pose_dead | pose_unfit ) );
 	}
 
-	char* first_weapon( void* h )
+	char* soldiers_weapon( void* h, uint32_t index )
 	{
-		return at<uint32_t>( h, build::human_weapons + 0xc ) ? at<char*>( h, build::human_weapons ) : nullptr;
+		return index < at<uint32_t>( h, build::human_weapons + 0xc ) ? at<char*>( h, build::human_weapons ) + index * build::human_weapon_size : nullptr;
+	}
+
+	// Asks for a round when the weapon has none and none is on its way.
+	void reload( void* h, uint32_t index )
+	{
+		char*    weapon = soldiers_weapon( h, index );
+		uint32_t types  = at<uint32_t>( h, build::human_shells + 0xc );
+		uint32_t shell  = at<uint32_t>( weapon, build::weapon_loaded ) < types || at<uint32_t>( weapon, build::weapon_loading ) < types ? types : shell_for( h, weapon, build::human_shells );
+		if ( shell < types )
+		{
+			( ( void ( * )( void*, uint32_t, uint32_t, uint32_t ) )( physic + build::human_reload ) )( h, index, shell, 0 );
+		}
+	}
+
+	// Turns him so that a shot of the weapon lands at the target.
+	void point_at( void* h, uint32_t index, const float* target )
+	{
+		float muzzle[4];
+		( ( float* ( * )( void*, float*, int ))( physic + build::human_muzzle ) )( h, muzzle, ( int )index );
+		float aim[4] = { target[0] - muzzle[0], target[1] - muzzle[1], target[2] - muzzle[2], 0 };
+		float drop   = fall( h, soldiers_weapon( h, index ), aim, nullptr, build::human_shells );
+		aim[1] += drop > 0 ? drop : 0;
+		memcpy( &at<float>( h, build::human_aim ), aim, sizeof aim );
+		at<float>( h, build::human_aim_hold )  = 1;
+		at<uint8_t>( h, build::human_turning ) = 0;
+	}
+
+	// The step's attack part, on the main thread. The engine's own throw needs a target unit, and the player aims at a
+	// point: play its animation (pose) and let go of the grenade at the marked moment.
+	void attack( void* h, float dt )
+	{
+		if ( h == soldier && grenade.seconds > 0 && !grenade.gone && able( h ) )
+		{
+			void*    player    = at<void*>( physic, build::human_animations );
+			uint32_t animation = at<uint32_t>( h, build::human_animation );
+			auto     value     = [&]( uintptr_t s ) { return slot<float ( * )( void*, uint32_t )>( player, s )( player, animation ); };
+			char*    weapon    = soldiers_weapon( h, grenade.weapon );
+			if ( slot<uint32_t ( * )( void*, uint32_t )>( player, build::animch_vt_pose )( player, animation ) & pose_throw && value( build::animch_vt_time ) >= 0 && value( build::animch_vt_time ) > value( build::animch_vt_marker ) )
+			{
+				uint32_t shots = at<uint32_t>( weapon, build::weapon_shots );
+				point_at( h, grenade.weapon, grenade.target );
+				( ( void ( * )( void*, uint32_t, uint64_t, uint32_t ) )( physic + build::human_launch ) )( h, grenade.weapon, 1, 1 );
+				grenade.gone    = at<uint32_t>( weapon, build::weapon_shots ) != shots;
+				grenade.seconds = grenade.gone ? 1.5f : grenade.seconds;
+			}
+		}
+		ai_attack( h, dt );
 	}
 
 	// Runs before the soldier's think.
@@ -289,7 +802,7 @@ namespace
 
 		float* position = &at<float>( h, build::unit_position );
 		float  length   = sqrtf( walk.move[0] * walk.move[0] + walk.move[2] * walk.move[2] );
-		if ( length > 0.01f && !walk.fire )
+		if ( length > 0.01f && !walk.fire && grenade.seconds <= 0 )
 		{
 			// a new point makes the game trace a path: move it only when it is 2 m off
 			float ahead[2] = { position[0] + walk.move[0] / length * 8, position[2] + walk.move[2] / length * 8 };
@@ -307,34 +820,35 @@ namespace
 			sent                              = false;
 		}
 
-		char* weapon = first_weapon( h );
+		if ( grenade.seconds > 0 )
+		{
+			if ( !grenade.gone )
+			{
+				reload( h, grenade.weapon );
+				point_at( h, grenade.weapon, grenade.target );
+			}
+			return;
+		}
+		char* weapon = soldiers_weapon( h, 0 );
 		if ( !weapon )
 		{
 			return;
 		}
-		uint32_t types = at<uint32_t>( h, build::human_shells + 0xc );
-		if ( at<uint32_t>( weapon, build::weapon_loaded ) >= types && at<uint32_t>( weapon, build::weapon_loading ) >= types )
-		{
-			uint32_t shell = shell_for( h, weapon, build::human_shells );
-			if ( shell < types )
-			{
-				( ( void ( * )( void*, uint32_t, uint32_t, uint32_t ) )( physic + build::human_reload ) )( h, 0, shell, 0 );
-			}
-		}
+		reload( h, 0 );
+		bool firing = held;
+		held        = walk.aim && walk.fire;
 		if ( walk.aim )
 		{
-			float muzzle[4];
-			( ( float* ( * )( void*, float*, int ))( physic + build::human_muzzle ) )( h, muzzle, 0 );
-			float aim[4] = { walk.target[0] - muzzle[0], walk.target[1] - muzzle[1], walk.target[2] - muzzle[2], 0 };
-			aim[1] += fall( h, weapon, aim, build::human_shells );
-			memcpy( &at<float>( h, build::human_aim ), aim, sizeof aim );
-			at<float>( h, build::human_aim_hold )  = 1;
-			at<uint8_t>( h, build::human_turning ) = 0;
+			point_at( h, 0, walk.target );
 			if ( walk.fire )
 			{
+				if ( !firing )
+				{
+					at<uint32_t>( weapon, build::weapon_shots + 4 ) = 0; // the count of a burst: it spreads the shots
+				}
 				at<float>( h, build::human_fire_pose ) = 1;
 				// the weapon update fires it when the firing pose is reached, and drops it until then
-				if ( at<uint32_t>( weapon, build::weapon_loaded ) < types )
+				if ( at<uint32_t>( weapon, build::weapon_loaded ) < at<uint32_t>( h, build::human_shells + 0xc ) )
 				{
 					at<uint32_t>( weapon, build::weapon_pending ) = 1;
 				}
@@ -351,6 +865,12 @@ namespace
 			return;
 		}
 		bits = ( bits & ~( pose_stay | pose_lie ) ) | ( walk.prone ? pose_lie : pose_stay );
+		if ( grenade.seconds > 0 )
+		{
+			// he faces the point with the grenade in his hand, then throws
+			bool ready = grenade.gone || ( at<uint8_t>( h, build::human_aimed ) && at<uint32_t>( soldiers_weapon( h, grenade.weapon ), build::weapon_loaded ) < at<uint32_t>( h, build::human_shells + 0xc ) );
+			bits       = ( bits & ~( pose_move | pose_fast | pose_fire ) ) | ( ready ? pose_throw : 0 );
+		}
 		if ( sent )
 		{
 			// seen in the game: walk is stay + move, run is stay + fast, crawl is lie + move
@@ -363,6 +883,7 @@ namespace
 		bool mine = h == soldier && able( h );
 		if ( mine )
 		{
+			grenade.seconds -= dt;
 			order( h );
 		}
 		ai_think( h, dt );
@@ -394,7 +915,10 @@ namespace
 		}
 		for ( uintptr_t site : sites )
 		{
-			mk::hook_call( physic + site, target );
+			if ( !mk::hook_call( physic + site, target ) )
+			{
+				mk::log( "cannot hook adv_physic+0x%zx", ( size_t )site );
+			}
 		}
 		return old;
 	}
@@ -410,18 +934,48 @@ namespace
 		{
 			return false;
 		}
-		void* vtable = physic + build::techn_vtable;
-		ai_aim       = ( aim_fn )mk::hook_vtable( vtable, build::techn_vt_aim, ( void* )aim_guard );
-		ai_fire      = ( fire_fn )mk::hook_vtable( vtable, build::techn_vt_fire, ( void* )fire_guard );
-		ai_drive     = ( void ( * )( void*, float ) )hook_calls( build::techn_drive_calls, ( void* )drive );
-		ai_think     = ( void ( * )( void*, float ) )hook_calls( build::human_think_calls, ( void* )think );
-		if ( !ai_drive || !ai_think )
+		// first the hook that says whether all are in place: a second try must not hook the hooks
+		ai_drive = ( void ( * )( void*, float ) )hook_calls( build::techn_drive_calls, ( void* )drive );
+		if ( !ai_drive )
 		{
-			mk::log( "cannot hook the %s step: the AI keeps them", ai_drive ? "soldier" : "vehicle" );
+			mk::log( "cannot hook the vehicle step: the AI keeps them" );
+			return false;
 		}
-		return ai_drive != nullptr;
+		void* vtable  = physic + build::techn_vtable;
+		ai_aim        = ( aim_fn )mk::hook_vtable( vtable, build::techn_vt_aim, ( void* )aim_guard );
+		ai_fire       = ( fire_fn )mk::hook_vtable( vtable, build::techn_vt_fire, ( void* )fire_guard );
+		ai_hatch      = ( hatch_fn )mk::hook_vtable( vtable, build::techn_vt_hatch, ( void* )hatch_guard );
+		ai_leave      = ( leave_fn )mk::hook_vtable( physic + build::human_vtable, build::human_vt_leave, ( void* )leave_guard );
+		ai_pillbox    = ( void ( * )( void*, float ) )hook_calls( build::techn_pillbox_call, ( void* )pillbox );
+		ai_carry      = ( void ( * )( void*, float*, float* ) )hook_calls( build::techn_carry_calls, ( void* )carry_guard );
+		ai_think      = ( void ( * )( void*, float ) )hook_calls( build::human_think_calls, ( void* )think );
+		ai_attack     = ( void ( * )( void*, float ) )hook_calls( build::human_attack_call, ( void* )attack );
+		ai_plane      = ( void ( * )( void*, char*, float ) )hook_calls( build::plane_steer_call, ( void* )plane );
+		ai_helicopter = ( void ( * )( void*, float ) )hook_calls( build::helicopter_call, ( void* )helicopter );
+		ai_avoid      = ( uint8_t ( * )( void*, float*, float*, float*, uint8_t* ) )hook_calls( build::helicopter_avoid, ( void* )avoid );
+		if ( !ai_think )
+		{
+			mk::log( "cannot hook the soldier step: the AI keeps them" );
+		}
+		return true;
 	}
 } // namespace
+
+void* mk::unit_at( const char* cls, int index )
+{
+	void*  manager = objman();
+	auto   objects = manager ? at<void**>( manager, build::objman_objects ) : nullptr;
+	size_t length  = strlen( cls );
+	for ( uint32_t i = 0; objects && i < at<uint32_t>( manager, build::objman_object_count ); ++i )
+	{
+		const char* name = objects[i] && readable( objects[i], 0x100 ) ? &at<char>( objects[i], build::object_name ) : "";
+		if ( !strncmp( name, cls, length ) && name[length] == ':' && index-- == 0 )
+		{
+			return objects[i];
+		}
+	}
+	return nullptr;
+}
 
 void* mk::selected()
 {
@@ -452,6 +1006,26 @@ void* mk::vehicle_of( void* unit )
 	return slot<char ( * )( void* )>( unit, build::unit_vt_is_human )( unit ) ? slot<void* ( * )( void*, int* )>( unit, build::unit_vt_vehicle )( unit, &seat ) : nullptr;
 }
 
+namespace
+{
+	bool map_shown()
+	{
+		void* map = mk::find( "i_mapeff", "mapeff" );
+		return map && at<uint8_t>( map, build::mapeff_shown );
+	}
+} // namespace
+
+int mk::in_battle()
+{
+	void* face = find( "i_intereff", "intereff" );
+	if ( !face || map_shown() )
+	{
+		return 0;
+	}
+	uint32_t mode = at<uint32_t>( face, build::intereff_mode );
+	return ( mode == 1 || mode == 2 ) && !at<uint8_t>( face, build::intereff_menu ) && !at<uint16_t>( face, build::intereff_deployment ) && !at<uint8_t>( face, build::intereff_ended ) && at<uint32_t>( face, build::intereff_question ) == 7 && !at<uint32_t>( face, build::intereff_leaving );
+}
+
 const char* mk::unit_name( void* unit )
 {
 	return unit ? at<const char*>( unit, build::unit_name ) : "";
@@ -465,19 +1039,57 @@ int mk::unit_is_players( void* unit )
 
 int mk::vehicle_take( void* vehicle )
 {
-	if ( !vehicle || at<uint32_t>( vehicle, build::techn_aircraft ) || at<uint8_t>( vehicle, build::techn_destroyed ) || !install() )
+	gtm_vehicle_state state;
+	if ( vehicle_state( vehicle, &state ) || !state.alive || !install() || ( vehicle_kind( vehicle ) == GTM_PLANE && !ai_plane ) || ( vehicle_kind( vehicle ) == GTM_HELICOPTER && !( ai_helicopter && ai_avoid ) ) )
 	{
 		return -1;
 	}
 	input  = {};
-	gunner = slot<uint32_t ( * )( void*, const char* )>( vehicle, build::techn_vt_place )( vehicle, "wp_gunner" );
+	use    = { main_place( vehicle ), 0 };
+	extra  = {};
+	wheel  = 0;
+	fallen = 0;
+	height = at<float>( vehicle, build::techn_flight_height );
 	taken  = vehicle;
 	snprintf( taken_name, sizeof taken_name, "%s", unit_name( vehicle ) );
+	for ( uint32_t i = 0; char* seat = place_of( vehicle, i ); ++i )
+	{
+		// an order to get out from before does not count
+		void* man = at<void*>( seat, build::place_soldier );
+		if ( man && stays( vehicle, i ) )
+		{
+			at<uint8_t>( man, build::human_leaving ) = 0;
+		}
+	}
 	return 0;
+}
+
+int mk::vehicle_kind( void* v )
+{
+	if ( !is_vehicle( v ) )
+	{
+		return -1;
+	}
+	uint32_t air = at<uint32_t>( v, build::techn_aircraft );
+	if ( air )
+	{
+		return air > 3 ? GTM_HELICOPTER : GTM_PLANE;
+	}
+	if ( at<uint8_t>( v, build::techn_manual ) || at<uint8_t>( v, build::techn_immobile ) || !at<uint32_t>( v, build::techn_top_gear ) )
+	{
+		return GTM_GUN;
+	}
+	bool steered = at<uint8_t>( v, build::techn_steered_wheel );
+	return !at<uint32_t>( v, build::techn_track_count ) ? GTM_WHEELED : steered ? GTM_HALF_TRACK
+	                                                                            : GTM_TRACKED;
 }
 
 void mk::vehicle_release()
 {
+	if ( void* v = vehicle_taken() )
+	{
+		at<uint8_t>( v, build::techn_bombs_free ) = 0;
+	}
 	taken = nullptr;
 }
 
@@ -498,44 +1110,57 @@ void mk::vehicle_input( const gtm_vehicle_input* in )
 
 int mk::vehicle_state( void* v, gtm_vehicle_state* out )
 {
-	if ( !v || !readable( v, build::techn_size ) )
+	if ( !is_vehicle( v ) )
 	{
 		return -1;
 	}
 	*out = {};
 	memcpy( out->position, &at<float>( v, build::unit_position ), sizeof out->position );
 	memcpy( out->forward, &at<float>( v, build::unit_forward ), sizeof out->forward );
-	float* velocity = &at<float>( v, build::unit_velocity );
-	out->speed      = velocity[0] * out->forward[0] + velocity[1] * out->forward[1] + velocity[2] * out->forward[2];
-	out->gear       = ( int )at<uint32_t>( v, build::techn_gear ) - ( int )at<uint32_t>( v, build::techn_neutral );
-	out->rpm        = at<float>( v, build::techn_rpm );
-	out->alive      = !at<uint8_t>( v, build::techn_destroyed );
-	out->driver     = at<uint8_t>( v, build::techn_driver_present );
-	uint32_t place  = slot<uint32_t ( * )( void*, const char* )>( v, build::techn_vt_place )( v, "wp_gunner" );
-	void*    head   = head_of( v, place );
-	void*    gun    = weapon_of( head, 0 );
+	out->speed     = speed_of( v );
+	out->gear      = ( int )at<uint32_t>( v, build::techn_gear ) - ( int )at<uint32_t>( v, build::techn_neutral );
+	out->rpm       = at<float>( v, build::techn_rpm );
+	bool gone      = at<uint32_t>( v, build::techn_aircraft ) && at<uint32_t>( v, build::techn_flight );
+	out->alive     = ( at<uint32_t>( v, build::unit_flags ) & 8 || at<uint8_t>( v, build::techn_carried ) || at<uint8_t>( v, build::techn_beyond ) ) && !gone;
+	out->driver    = at<uint8_t>( v, build::techn_driver_present );
+	uint32_t place = v == taken ? use.place : main_place( v );
+	uint32_t index = v == taken ? use.weapon : 0;
+	void*    head  = head_of( v, place );
+	void*    gun   = weapon_of( v, place, index );
+	out->gunner    = ( manned( v, place ) || behind_hatch( v, place ) ) && !at<uint8_t>( v, build::techn_carried );
+	if ( head )
+	{
+		void* carrier = physic ? carrier_of( v, place ) : nullptr;
+		out->turret   = remainderf( at<float>( head, build::head_azimuth ) + ( carrier ? at<float>( carrier, build::head_azimuth ) : 0 ), 6.2831853f );
+		out->gun      = -at<float>( head, build::head_elevation );
+	}
 	if ( gun )
 	{
 		uint32_t shell  = at<uint32_t>( gun, build::weapon_loaded );
 		uint32_t types  = at<uint32_t>( v, build::techn_shells + 0xc );
 		uint32_t wanted = shell_in_use( v, gun );
 		out->drop       = v == taken ? fallen : 0;
-		out->gunner     = at<uint8_t>( head, build::head_manned );
-		out->turret     = at<float>( head, build::head_azimuth );
-		out->gun        = -at<float>( head, build::head_elevation );
 		out->loaded     = shell < types;
-		out->reload     = at<float>( gun, build::weapon_reload );
+		out->reload     = until_loaded( v, gun );
 		out->shots      = ( int )at<uint32_t>( gun, build::weapon_shots );
 		out->rounds     = wanted < types ? rounds( v, wanted ) : 0;
 		out->shell      = wanted < types ? ( int )wanted : -1;
 		// the gun's line from the hull's axes: the turret turns about up, the gun lifts from the hull's plane
 		float *up = &at<float>( v, build::unit_forward - 0x10 ), *right = &at<float>( v, build::unit_forward + 0x10 );
 		float  muzzle[4] = {};
-		slot<bool ( * )( void*, uint32_t, uint32_t, float* )>( v, build::techn_vt_muzzle )( v, place, 0, muzzle );
+		slot<bool ( * )( void*, uint32_t, uint32_t, float* )>( v, build::techn_vt_muzzle )( v, place, index, muzzle );
 		for ( int i = 0; i < 3; ++i )
 		{
 			out->muzzle[i]      = muzzle[i];
 			out->gun_forward[i] = cosf( out->gun ) * ( cosf( out->turret ) * out->forward[i] + sinf( out->turret ) * right[i] ) + sinf( out->gun ) * up[i];
+		}
+		// the model knows better: a mount on a turret, a gun that is set at an angle
+		void*    nodes = physic ? at<void*>( physic, build::model_nodes ) : nullptr;
+		uint32_t node  = at<uint32_t>( gun, build::weapon_node );
+		if ( nodes && node != ~0u )
+		{
+			float* matrix = slot<float* ( * )( void*, uint32_t )>( nodes, build::nodes_vt_matrix )( nodes, node );
+			memcpy( out->gun_forward, matrix + 8, sizeof out->gun_forward );
 		}
 	}
 	else
@@ -547,15 +1172,80 @@ int mk::vehicle_state( void* v, gtm_vehicle_state* out )
 
 int mk::vehicle_shell( void* v, int index, gtm_shell* out )
 {
-	if ( !v || !readable( v, build::techn_size ) || index < 0 || ( uint32_t )index >= at<uint32_t>( v, build::techn_shells + 0xc ) )
+	if ( !is_vehicle( v ) || index < 0 || ( uint32_t )index >= at<uint32_t>( v, build::techn_shells + 0xc ) )
 	{
 		return -1;
 	}
-	void* gun   = weapon_of( head_of( v, slot<uint32_t ( * )( void*, const char* )>( v, build::techn_vt_place )( v, "wp_gunner" ) ), 0 );
-	out->name   = at<const char*>( at<void*>( at<char*>( v, build::techn_shells ) + index * build::shell_size, build::shell_def ), build::shell_def_name );
+	void* gun   = v == taken ? weapon_of( v, use.place, use.weapon ) : weapon_of( v, main_place( v ), 0 );
+	out->name   = at<const char*>( at<void*>( shell_at( v, build::techn_shells, ( uint32_t )index ), build::shell_def ), build::shell_def_name );
 	out->rounds = rounds( v, ( uint32_t )index );
 	out->main   = gun && fits( v, ( uint32_t )index, gun );
 	return 0;
+}
+
+int mk::vehicle_place( void* v, int index, gtm_place* out )
+{
+	char* seat = is_vehicle( v ) ? place_of( v, ( uint32_t )index ) : nullptr;
+	if ( !seat )
+	{
+		return -1;
+	}
+	uint32_t place = ( uint32_t )index;
+	out->name      = at<const char*>( seat, build::place_name );
+	out->soldier   = at<void*>( seat, build::place_soldier );
+	out->manned    = manned( v, place ) || behind_hatch( v, place );
+	out->mounted   = ( int )mounted( v, place );
+	out->weapons   = out->mounted + ( int )at<uint32_t>( seat, build::place_weapons + 0xc );
+	return 0;
+}
+
+int mk::vehicle_weapon( void* v, int place, int index, gtm_weapon* out )
+{
+	void* weapon = is_vehicle( v ) ? weapon_of( v, ( uint32_t )place, ( uint32_t )index ) : nullptr;
+	if ( !weapon )
+	{
+		return -1;
+	}
+	uint32_t types = at<uint32_t>( v, build::techn_shells + 0xc );
+	uint32_t shell = shell_in_use( v, weapon );
+	shell          = shell < types ? shell : shell_for( v, weapon );
+	out->name      = name_of( weapon );
+	out->automatic = automatic( weapon );
+	out->loaded    = at<uint32_t>( weapon, build::weapon_loaded ) < types;
+	out->rounds    = shell < types ? rounds( v, shell ) : 0;
+	out->shots     = ( int )at<uint32_t>( weapon, build::weapon_shots );
+	return 0;
+}
+
+int mk::vehicle_use( int place, int weapon )
+{
+	if ( !vehicle_taken() || !weapon_of( taken, ( uint32_t )place, ( uint32_t )weapon ) )
+	{
+		return -1;
+	}
+	use    = { ( uint32_t )place, ( uint32_t )weapon };
+	fallen = 0;
+	return 0;
+}
+
+int mk::vehicle_fire( int place, int weapon )
+{
+	if ( !vehicle_taken() || !weapon_of( taken, ( uint32_t )place, ( uint32_t )weapon ) )
+	{
+		return -1;
+	}
+	extra = { ( uint32_t )place, ( uint32_t )weapon, 15.0f };
+	return 0;
+}
+
+int mk::vehicle_seat( void* unit )
+{
+	int seat = -1;
+	if ( !unit || !slot<char ( * )( void* )>( unit, build::unit_vt_is_human )( unit ) || !slot<void* ( * )( void*, int* )>( unit, build::unit_vt_vehicle )( unit, &seat ) )
+	{
+		return -1;
+	}
+	return seat;
 }
 
 int mk::soldier_take( void* unit )
@@ -565,8 +1255,10 @@ int mk::soldier_take( void* unit )
 		return -1;
 	}
 	walk    = {};
-	sent    = false;
-	soldier = unit;
+	grenade = {};
+	sent = held                          = false;
+	at<float>( unit, build::human_busy ) = -1; // a man who got out of a vehicle runs away from it for a while
+	soldier                              = unit;
 	snprintf( soldier_name, sizeof soldier_name, "%s", unit_name( unit ) );
 	return 0;
 }
@@ -606,18 +1298,131 @@ int mk::soldier_state( void* h, gtm_soldier_state* out )
 	out->prone   = at<float>( h, build::human_lying ) > 0.5f;
 	out->aimed   = at<uint8_t>( h, build::human_aimed );
 	out->weapon  = "";
-	if ( char* weapon = first_weapon( h ) )
+	if ( char* weapon = soldiers_weapon( h, 0 ) )
 	{
 		uint32_t types = at<uint32_t>( h, build::human_shells + 0xc );
-		uint32_t shell = shell_in_use( h, weapon, build::human_shells );
-		shell          = shell < types ? shell : shell_for( h, weapon, build::human_shells );
 		out->loaded    = at<uint32_t>( weapon, build::weapon_loaded ) < types;
-		out->rounds    = ( shell < types ? rounds( h, shell, build::human_shells ) : 0 ) + out->loaded;
-		out->shots     = ( int )at<uint32_t>( weapon, build::weapon_shots );
-		out->weapon    = at<const char*>( at<void*>( weapon, build::weapon_def ), build::weapon_def_name );
+		out->rounds    = out->loaded;
+		for ( uint32_t i = 0; i < types; ++i )
+		{
+			out->rounds += fits( h, i, weapon, build::human_shells ) ? rounds( h, i, build::human_shells ) : 0;
+		}
+		out->shots  = ( int )at<uint32_t>( weapon, build::weapon_shots );
+		out->weapon = at<const char*>( at<void*>( weapon, build::weapon_def ), build::weapon_def_name );
 	}
 	return 0;
 }
+
+int mk::soldier_weapon( void* h, int index, gtm_weapon* out )
+{
+	bool  human  = h && readable( h, build::human_size ) && slot<char ( * )( void* )>( h, build::unit_vt_is_human )( h );
+	char* weapon = human ? soldiers_weapon( h, ( uint32_t )index ) : nullptr;
+	if ( !weapon || !at<void*>( weapon, build::weapon_def ) )
+	{
+		return -1;
+	}
+	uint32_t types = at<uint32_t>( h, build::human_shells + 0xc );
+	uint32_t shell = shell_for( h, weapon, build::human_shells );
+	out->name      = name_of( weapon );
+	out->automatic = automatic( weapon );
+	out->loaded    = at<uint32_t>( weapon, build::weapon_loaded ) < types;
+	out->rounds    = ( shell < types ? rounds( h, shell, build::human_shells ) : 0 ) + out->loaded;
+	out->shots     = ( int )at<uint32_t>( weapon, build::weapon_shots );
+	return 0;
+}
+
+int mk::soldier_throw( const float target[3] )
+{
+	if ( !soldier_taken() || !able( soldier ) || !ai_attack || grenade.seconds > 0 )
+	{
+		return -1;
+	}
+	gtm_weapon weapon;
+	for ( int i = 1; !soldier_weapon( soldier, i, &weapon ); ++i )
+	{
+		void*    def   = at<void*>( soldiers_weapon( soldier, ( uint32_t )i ), build::weapon_def );
+		uint32_t shell = shell_for( soldier, soldiers_weapon( soldier, ( uint32_t )i ), build::human_shells );
+		if ( !( at<uint32_t>( def, build::weapon_def_flags ) & 0x4000 ) || weapon.rounds <= 0 )
+		{
+			continue;
+		}
+		memcpy( grenade.target, target, sizeof grenade.target );
+		if ( shell < at<uint32_t>( soldier, build::human_shells + 0xc ) )
+		{
+			float* from  = &at<float>( soldier, build::unit_position );
+			float  range = 0.95f * at<float>( def, build::weapon_def_speed ) * at<float>( at<void*>( shell_at( soldier, build::human_shells, shell ), build::shell_def ), build::shell_def_range );
+			float  flat  = hypotf( target[0] - from[0], target[2] - from[2] );
+			if ( flat > range )
+			{
+				grenade.target[0] = from[0] + ( target[0] - from[0] ) * range / flat;
+				grenade.target[2] = from[2] + ( target[2] - from[2] ) * range / flat;
+				void* land        = find( "i_landbase", "landbase" );
+				float point[4]    = { grenade.target[0], target[1], grenade.target[2], 1 };
+				grenade.target[1] = land ? slot<float ( * )( void*, float* )>( land, build::landbase_vt_height )( land, point ) : target[1];
+			}
+		}
+		grenade.weapon  = ( uint32_t )i;
+		grenade.gone    = false;
+		grenade.seconds = 7; // the engine's own limit
+		return 0;
+	}
+	return -1;
+}
+
+int mk::soldier_mount( void* h, void* vehicle, int place )
+{
+	if ( !h || !is_vehicle( vehicle ) || !slot<char ( * )( void* )>( h, build::unit_vt_is_human )( h ) || !able( h ) || !place_of( vehicle, 0 ) || at<uint8_t>( vehicle, build::techn_given_up ) )
+	{
+		return -1;
+	}
+	auto free = [&]( uint32_t i ) {
+		char* seat = place_of( vehicle, i );
+		return seat && !at<void*>( seat, build::place_soldier ) && !at<uint8_t>( seat, build::place_closed ) && at<uint32_t>( seat, build::place_node ) != ~0u;
+	};
+	uint32_t best = place < 0 ? ~0u : ( uint32_t )place;
+	for ( uint32_t i = 0; place < 0 && i < at<uint32_t>( vehicle, build::techn_places + 0xc ); ++i )
+	{
+		if ( free( i ) && ( best == ~0u || at<float>( place_of( vehicle, i ), build::place_priority ) > at<float>( place_of( vehicle, best ), build::place_priority ) ) )
+		{
+			best = i;
+		}
+	}
+	if ( !free( best ) )
+	{
+		return -1;
+	}
+	slot<void ( * )( void*, void*, uint32_t )>( h, build::human_vt_mount )( h, vehicle, best );
+	return 0;
+}
+
+int mk::soldier_dismount( void* h )
+{
+	int   seat    = -1;
+	void* vehicle = h && slot<char ( * )( void* )>( h, build::unit_vt_is_human )( h ) ? slot<void* ( * )( void*, int* )>( h, build::unit_vt_vehicle )( h, &seat ) : nullptr;
+	if ( !vehicle )
+	{
+		return -1;
+	}
+	( ai_leave ? ai_leave : slot<leave_fn>( h, build::human_vt_leave ) )( h, vehicle, 0, 1, 0 );
+	return 0;
+}
+
+namespace
+{
+	uint8_t ( *game_to_map )( void* );
+	ULONGLONG camera_time; // when a mod last set the camera
+	bool      leave_map;   // a mod set it while the map was open: go to the unit it shows
+
+	// A mod's camera may fly high behind an aircraft: the game does not change to the map then.
+	uint8_t to_map( void* cam )
+	{
+		if ( GetTickCount64() - camera_time >= 500 )
+		{
+			return game_to_map( cam );
+		}
+		return leave_map && map_shown();
+	}
+} // namespace
 
 // Puts the free camera at position, looking along yaw (0 is +z, pi/2 is +x) and pitch (positive up).
 void mk::camera_set( const float position[3], float yaw, float pitch )
@@ -627,6 +1432,12 @@ void mk::camera_set( const float position[3], float yaw, float pitch )
 	{
 		return;
 	}
+	if ( !game_to_map )
+	{
+		game_to_map = ( uint8_t ( * )( void* ) )hook_vtable( at<void*>( cam, 0 ), build::gamecam_vt_to_map, ( void* )to_map );
+	}
+	camera_time = GetTickCount64();
+	leave_map   = map_shown();
 	if ( at<void*>( cam, build::gamecam_target ) )
 	{
 		slot<void ( * )( void*, void*, int )>( cam, build::gamecam_vt_attach )( cam, nullptr, 0 );

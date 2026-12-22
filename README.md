@@ -11,7 +11,9 @@ Mod loader, mod API and tools for Graviteam Tactics: Tunisia 1943 and Mius-Front
 ## Features
 
 - The loader is one DLL in the game folder. It loads every mod in `modkit/mods` and changes no game file.
-- The mod API is one C header: engine objects and their messages, keys, vehicles, soldiers, the camera, 2D drawing.
+- The mod API is one C header: engine objects and their messages, keys, vehicles, guns, aircraft, soldiers, the
+  camera, 2D drawing.
+- On Linux it also prevents a deadlock of Wine that can stop the game at its start or on the way back to the menu.
 - A console reads and writes memory, calls engine functions and presses keys in the running game, from a shell.
 - `gtctl` plays a battle on a hidden display, so a test needs no window. It sends commands and takes screenshots.
 - `gtdata` unpacks the game's packs and prints its compiled configs. `gtre` decompiles its libraries with Ghidra.
@@ -32,9 +34,10 @@ curl -LO https://github.com/MattFor/graviteam-tactics-modkit/releases/latest/dow
 unzip graviteam-tactics-modkit.zip
 ```
 
-On Windows, extract the zip into the game folder. Then start the game as usual. If `modkit/modkit.log` does not
-appear on Linux, set the Steam launch options to `WINEDLLOVERRIDES="dinput8=n,b" %command%`. If Mius-Front stops
-at its start on Linux, also without mods, set it to Proton 10.0 (Properties, Compatibility).
+On Windows, extract the zip into the game folder and start the game as usual.
+
+On Linux, set the Steam launch options to `WINEDLLOVERRIDES="dinput8,dbghelp=n,b" %command%` for the first start.
+The loader then saves this setting for the game, and you can clear the launch options.
 
 A mod goes in `modkit/mods`. The loader makes that folder at the first start.
 
@@ -42,7 +45,7 @@ A mod is a program: it can do everything on your PC that you can. Install only m
 
 ### Mods
 
-- [Direct Control](https://github.com/MattFor/graviteam-tactics-direct-control): fight as one tank or one soldier.
+- [Direct Control](https://github.com/MattFor/graviteam-tactics-direct-control): take over any vehicle, gun or soldier.
 
 ## Usage
 
@@ -76,7 +79,7 @@ cmake --install build --prefix "$(tools/gtctl path)"    # into the game folder
 
 ## Removal
 
-Delete `dinput8.dll` and the `modkit` folder from the game folder.
+Delete `dinput8.dll`, `dbghelp.dll` and the `modkit` folder from the game folder.
 
 ## License
 

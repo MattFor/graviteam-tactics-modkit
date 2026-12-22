@@ -42,7 +42,7 @@ namespace
 
 int gtm_mod_init( const gtm_api* api )
 {
-	if ( api->version != GTM_API_VERSION )
+	if ( api->version < GTM_API_VERSION )
 	{
 		return 1;
 	}

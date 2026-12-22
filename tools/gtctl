@@ -135,7 +135,7 @@ def cmd(args):
 		if time.monotonic() > deadline:
 			sys.exit("gtctl: the game does not read commands (not running, or the modkit is off)")
 		time.sleep(0.05)
-	tmp = kit / "command.tmp"
+	tmp = kit / f"command-{ident}.tmp"
 	tmp.write_text(f"{ident} {' '.join(args.command)}\n")
 	tmp.replace(pending)
 	tag, failed = f"[{ident}] ", False

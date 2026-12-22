@@ -51,6 +51,18 @@ namespace
 		mk::soldier_taken,
 		mk::soldier_input,
 		mk::soldier_state,
+		mk::vehicle_place,
+		mk::vehicle_weapon,
+		mk::vehicle_use,
+		mk::vehicle_fire,
+		mk::vehicle_seat,
+		mk::in_battle,
+		mk::soldier_weapon,
+		mk::soldier_throw,
+		mk::soldier_mount,
+		mk::soldier_dismount,
+		mk::vehicle_kind,
+		mk::unit_at,
 	};
 
 	void load_mods()

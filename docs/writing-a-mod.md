@@ -20,28 +20,34 @@ own, with CMake, a settings file, a battle test and a release.
 
 ## What a mod can do
 
-| Task                               | Functions                                                                            |
-|------------------------------------|--------------------------------------------------------------------------------------|
-| Run code each frame or on an event | `on_message`: before or after any message handler of any engine object               |
-| Find engine objects                | `find`, `module`                                                                     |
-| Read the keyboard and the mouse    | `key_down`, `key_pressed`, `mouse_delta`                                             |
-| Take keys away from the game       | `capture_key`                                                                        |
-| Press the game's own controls      | `control`                                                                            |
-| Work with units                    | `selected`, `select`, `vehicle_of`, `unit_name`, `unit_is_players`                   |
-| Drive a vehicle                    | `vehicle_take`, `vehicle_input`, `vehicle_state`, `vehicle_shell`, `vehicle_release` |
-| Move a soldier on foot             | `soldier_take`, `soldier_input`, `soldier_state`, `soldier_release`                  |
-| Move the camera                    | `camera_set`, `camera_get`, `camera_fov`                                             |
-| Find what the player aims at       | `ray_hit`, `ground_hit`, `screen_point`                                              |
-| Draw text and lines on the screen  | `draw_text`, `draw_line`, `draw_size`                                                |
-| Change engine code                 | `hook_call`, `hook_vtable`                                                           |
-| Talk to a shell                    | `log`, `add_command`                                                                 |
+| Task                               | Functions                                                                             |
+|------------------------------------|---------------------------------------------------------------------------------------|
+| Run code each frame or on an event | `on_message`: before or after any message handler of any engine object                |
+| Find engine objects                | `find`, `module`                                                                      |
+| Read the keyboard and the mouse    | `key_down`, `key_pressed`, `mouse_delta`                                              |
+| Take keys away from the game       | `capture_key`                                                                         |
+| Press the game's own controls      | `control`                                                                             |
+| Know when a menu covers the battle | `in_battle`                                                                           |
+| Work with units                    | `selected`, `select`, `unit_at`, `vehicle_of`, `unit_name`, `unit_is_players`         |
+| Drive a vehicle, a gun or a plane  | `vehicle_take`, `vehicle_input`, `vehicle_state`, `vehicle_kind`, `vehicle_release`   |
+| Choose who aims and what fires     | `vehicle_place`, `vehicle_weapon`, `vehicle_use`, `vehicle_fire`, `vehicle_shell`     |
+| Move a soldier on foot             | `soldier_take`, `soldier_input`, `soldier_state`, `soldier_weapon`, `soldier_release` |
+| Throw a grenade                    | `soldier_throw`                                                                       |
+| Get into a vehicle and out         | `soldier_mount`, `soldier_dismount`, `vehicle_seat`                                   |
+| Move the camera                    | `camera_set`, `camera_get`, `camera_fov`                                              |
+| Find what the player aims at       | `ray_hit`, `ground_hit`, `screen_point`                                               |
+| Draw text and lines on the screen  | `draw_text`, `draw_line`, `draw_size`                                                 |
+| Change engine code                 | `hook_call`, `hook_vtable`                                                            |
+| Talk to a shell                    | `log`, `add_command`                                                                  |
 
 `mods/example` is 50 lines. Direct Control uses most of the table.
 
 ## Rules
 
 - `gtm_mod_init` and every handler run on the game's main thread. Call the API only from there.
-- Return 0 from `gtm_mod_init` to stay loaded. Compare `api->version` with `GTM_API_VERSION` first.
+- Return 0 from `gtm_mod_init` to stay loaded. First check that `api->version` is not below the version your mod
+  needs. A newer loader keeps every function of the older ones.
+- Give captured keys and the cursor back while `in_battle` is 0. The player needs them for the menu.
 - Do nothing in `DllMain` but read your own settings.
 - The engine makes its objects when a battle loads and frees them when it ends. Do not keep an object pointer from
   one frame to the next: call `find` again, or `vehicle_taken` and `soldier_taken` for the player's unit.

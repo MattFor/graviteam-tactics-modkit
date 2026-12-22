@@ -1,6 +1,8 @@
 // A stand-in dbghelp.dll. The game's first library imports it, so it runs before the game starts a thread.
 // Wine deadlocks when two threads use the desktop for the first time while one of them loads a library, and the game
 // does that at each start: it stops there about every second time. Here the main thread makes the desktop while it is alone.
+// The other thread also makes and frees Vulkan instances. With the last one the NVIDIA driver is unloaded and closes its
+// display, which can deadlock with the main thread's first icon. Here the process keeps an instance, so the driver stays.
 #include <windows.h>
 
 #include <cstring>
@@ -64,6 +66,21 @@ namespace
 #undef X
 	};
 
+	void hold_vulkan()
+	{
+		struct
+		{
+			int         type    = 1; // VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO, the rest is optional
+			const void* rest[7] = {};
+		} info;
+		void*   instance;
+		HMODULE vulkan = LoadLibraryA( "vulkan-1.dll" );
+		if ( auto create = vulkan ? ( int( WINAPI* )( const void*, const void*, void** ) )( void* )GetProcAddress( vulkan, "vkCreateInstance" ) : nullptr )
+		{
+			create( &info, nullptr, &instance );
+		}
+	}
+
 	uintptr_t missing()
 	{
 		SetLastError( ERROR_PROC_NOT_FOUND );
@@ -89,6 +106,10 @@ BOOL WINAPI DllMain( HINSTANCE instance, DWORD reason, void* )
 	{
 		DisableThreadLibraryCalls( instance );
 		GetDesktopWindow();
+		if ( GetProcAddress( GetModuleHandleA( "ntdll.dll" ), "wine_get_version" ) )
+		{
+			hold_vulkan();
+		}
 		char path[MAX_PATH];
 		GetSystemDirectoryA( path, sizeof path - 16 );
 		strcat( path, "\\dbghelp.dll" );

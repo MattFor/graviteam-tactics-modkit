@@ -54,6 +54,18 @@ namespace mk
 	void        vehicle_input( const gtm_vehicle_input* input );
 	int         vehicle_state( void* vehicle, gtm_vehicle_state* out );
 	int         vehicle_shell( void* vehicle, int index, gtm_shell* out );
+	int         vehicle_place( void* vehicle, int index, gtm_place* out );
+	int         vehicle_weapon( void* vehicle, int place, int index, gtm_weapon* out );
+	int         vehicle_use( int place, int weapon );
+	int         vehicle_fire( int place, int weapon );
+	int         vehicle_seat( void* soldier );
+	int         in_battle();
+	void*       unit_at( const char* cls, int index );
+	int         vehicle_kind( void* vehicle );
+	int         soldier_weapon( void* soldier, int index, gtm_weapon* out );
+	int         soldier_throw( const float target[3] );
+	int         soldier_mount( void* soldier, void* vehicle, int place );
+	int         soldier_dismount( void* soldier );
 	void        camera_set( const float position[3], float yaw, float pitch );
 	int         camera_get( float position[3], float forward[3] );
 	int         ground_hit( const float origin[3], const float direction[3], float out[3] );

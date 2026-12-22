@@ -4,13 +4,28 @@
 
 ### Added
 
+- Mods can use every place of a vehicle's crew and every weapon, not only the main gun: `vehicle_place`, `vehicle_weapon`, `vehicle_use`, `vehicle_fire`.
+- Mods can drive cars and half-tracks, push and turn towed guns, carry mortars and tripod guns, and fly aircraft.
+- Mods can let a soldier throw grenades, and get into vehicles and out: `soldier_throw`, `soldier_mount`, `soldier_dismount`, `vehicle_seat`.
+- `in_battle` tells a mod when a menu or the map covers the battle. `unit_at` lists the units.
+- The console command `crew` lists the crew of a vehicle and its weapons.
 - `gtctl sandbox DIR` makes a copy of the game for tests, and `gtctl run --menu` starts such a copy at its menu.
 - Two games in different folders can run at the same time under `gtctl`.
 - Release files carry a build provenance attestation. Check one with `gh attestation verify FILE -R MattFor/graviteam-tactics-modkit`.
 
+### Changed
+
+- The mod API has version 2. Direct Control 1.0.0 does not load with it: update it to 1.1.0.
+- Mortars, howitzers and guns with several charges fire in the right arc, with the charge that reaches the target.
+
 ### Fixed
 
-- Linux: the game no longer hangs at its start, or on the way back from a battle to the menu. Wine has a deadlock there, also without mods. The new `dbghelp.dll` prevents it.
+- `reload` in the state of a vehicle tells the seconds until the weapon is loaded. It was 0 or -1.
+- The gunner of a taken vehicle goes inside when he stands in the open hatch. His gun did not turn or fire before.
+- The driver and the gunners stay in a taken carrier. The AI of their squad sent them out.
+- The round count of a soldier holds every type of shell that fits his weapon.
+- A camera that a mod puts high above the ground does not open the map of the game.
+- Linux: the game no longer hangs at its start, or on the way back from a battle to the menu. Wine and libX11 have a deadlock there, also without mods. The new `dbghelp.dll` prevents both.
 - `gtdata unpack` writes only inside the folder you give it, also when a pack holds names such as `..`.
 - The console's `read` and `dump` refuse a size that is too large. The game crashed.
 

@@ -79,6 +79,7 @@ it stops the game.
 | `call ADDRESS [ARG...]`       | Call a function with up to eight arguments, print `rax`                                        |
 | `callf ADDRESS [ARG...]`      | The same, print the float result                                                               |
 | `objects [TEXT]`              | Engine objects whose `class:instance` name holds TEXT                                          |
+| `crew VEHICLE`                | The places of its crew and their weapons, such as `crew tec_18882221`                          |
 | `messages OBJECT`             | The message handlers of an object                                                              |
 | `links OBJECT`                | The objects it points to, with the offset of each pointer                                      |
 | `control NAME [down\|up]`     | Trigger a control of the game by name. Without a state: press and release                      |

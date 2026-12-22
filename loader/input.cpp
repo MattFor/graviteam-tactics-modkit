@@ -41,9 +41,9 @@ namespace
 			bool                 drop   = false;
 			if ( record.code < 256 && record.device && ( !strcmp( record.device, "keyboard" ) || !strcmp( record.device, "mouse" ) ) )
 			{
-				bool down         = !( record.flags & build::record_released );
-				held[record.code] = down;
-				pressed[record.code] |= down;
+				bool down = !( record.flags & build::record_released );
+				pressed[record.code] |= down && !held[record.code]; // the keyboard repeats a key that is held
+				held[record.code]    = down;
 				drop                 = down ? captured[record.code] : dropped[record.code];
 				dropped[record.code] = down && drop;
 			}
