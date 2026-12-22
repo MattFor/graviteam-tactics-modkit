@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [1.1.0] - 07:16 CET 22-12-2026
 
 ### Added
 
@@ -66,6 +66,7 @@
 - `gtctl`: play a battle without a window, send console commands, take screenshots.
 - `gtdata` and `gtre`: read the game's packs and configs, decompile its libraries.
 
+[1.1.0]: https://github.com/MattFor/graviteam-tactics-modkit/releases/tag/v1.1.0
 [1.0.2]: https://github.com/MattFor/graviteam-tactics-modkit/releases/tag/v1.0.2
 [1.0.1]: https://github.com/MattFor/graviteam-tactics-modkit/releases/tag/v1.0.1
 [1.0.0]: https://github.com/MattFor/graviteam-tactics-modkit/releases/tag/v1.0.0
