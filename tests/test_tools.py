@@ -58,6 +58,19 @@ class Tools(unittest.TestCase):
 		assert run("gtdata", "config", tmp / "demo.cfgpack") == "// demo\nmain  // 1 items, columns 'f'\n  speed = 1.5;\n"
 		assert "does not start with AZCF" in run("gtdata", "config", TOOLS / "gtdata")
 
+	def test_sandbox(self):
+		game, copy = self.tmp / "game", self.tmp / "copy"
+		for file in ("starter_x64.exe", "data/big.flatdata", "data/paths.cfgpack", "users/profiles/cloud/user.tcsprofile", "out/common_engine.log"):
+			(game / file).parent.mkdir(parents=True, exist_ok=True)
+			(game / file).write_text(file)
+		run("gtctl", "sandbox", copy, GT_GAME_DIR=str(game))
+		assert (copy / "data/big.flatdata").samefile(game / "data/big.flatdata")
+		for file in ("data/paths.cfgpack", "users/profiles/cloud/user.tcsprofile", "out/common_engine.log"):
+			assert (copy / file).read_text() == file
+			assert not (copy / file).samefile(game / file)
+		assert "sandbox only" in run("gtctl", "run", "--menu", GT_GAME_DIR=str(game), XDG_RUNTIME_DIR=str(self.tmp))
+		assert "exists" in run("gtctl", "sandbox", copy, GT_GAME_DIR=str(game))
+
 	def test_listing(self):
 		tmp = self.tmp
 		listing = "// FUN rva 1000 one size 3\nint one(void)\n{\n  return 1;\n}\n// FUN rva 2000 two size 3\nint two(void)\n{\n  return 2;\n}\n"

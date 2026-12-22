@@ -4,6 +4,7 @@
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
+#include <initializer_list>
 
 namespace
 {
@@ -127,6 +128,15 @@ namespace
 		bool                      big = GetFileAttributesExA( path, GetFileExInfoStandard, &info ) && info.nFileSizeLow > ( 4u << 20 );
 		log_file                      = fopen( path, big ? "w" : "a" );
 		mk::log( "modkit %s in process %lu: %s", GTM_VERSION, GetCurrentProcessId(), GetCommandLineA() );
+
+		// Wine prefers its own DLLs: this makes every later start of the game take the modkit's, without a launch option
+		if ( GetProcAddress( GetModuleHandleA( "ntdll.dll" ), "wine_get_version" ) )
+		{
+			for ( const char* dll : { "dinput8", "dbghelp" } )
+			{
+				RegSetKeyValueA( HKEY_CURRENT_USER, "Software\\Wine\\AppDefaults\\starter_x64.exe\\DllOverrides", dll, REG_SZ, "native,builtin", 15 );
+			}
+		}
 
 		// base_main holds the message pump and can load after this DLL
 		for ( int i = 0; i < 1200; ++i, Sleep( 50 ) )

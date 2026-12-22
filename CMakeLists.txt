@@ -17,9 +17,12 @@ add_library(dinput8 SHARED loader/main.cpp loader/engine.cpp loader/console.cpp 
 target_include_directories(dinput8 PRIVATE include)
 target_compile_definitions(dinput8 PRIVATE GTM_VERSION="${PROJECT_VERSION}")
 
+# starts before the game's first thread and prevents a deadlock of Wine
+add_library(dbghelp SHARED loader/dbghelp.cpp)
+
 # a mod is one DLL that includes gtmod.h; the example is built, not installed
 add_library(example SHARED mods/example/example.cpp)
 target_include_directories(example PRIVATE include)
 
 # cmake --install build --prefix "<game folder>"
-install(TARGETS dinput8 RUNTIME DESTINATION .)
+install(TARGETS dinput8 dbghelp RUNTIME DESTINATION .)

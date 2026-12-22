@@ -3,12 +3,16 @@
 
 gtctl path                 print the game folder
 gtctl run [-p PROFILE]     start the saved battle without a window (Linux: gamescope and Proton)
+gtctl run --menu           start at the game's menu; only in a sandbox
+gtctl sandbox DIR          make a copy of the game for tests: hard links, but its own profiles, settings and logs
 gtctl cmd COMMAND...       run one console command in the game, print the answer
 gtctl wait REGEX [-t SECS] wait for a line in modkit.log (--engine: the game's own log)
 gtctl shot FILE.png        screenshot of the game started by run (Linux)
 gtctl stop                 stop the game started by run
 
 GT_APP=312980 picks Mius-Front; the default is Tunisia 1943 (549080).
+GT_GAME_DIR=PATH picks a game folder, such as a sandbox. Games in different folders can run at the same time.
+GT_PREFIX=PATH picks another Proton prefix (compatdata folder); a sandbox makes its own.
 GT_IMAGE=PATH plays another battle description, relative to the game folder, such as one from a mission pack.
 """
 
@@ -21,12 +25,23 @@ import subprocess
 import sys
 import tempfile
 import time
+import zlib
 from pathlib import Path
 
 APP = os.environ.get("GT_APP", "549080")  # the Steam app: 549080 Tunisia 1943, 312980 Mius-Front
 RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR", tempfile.gettempdir()))
-PID_FILE = RUNTIME / "gtctl.pid"
 SINK = "gtctl_silent"
+SANDBOX = "modkit/sandbox"  # marks a copy that gtctl made
+WRITTEN = (
+	"users",
+	"out",
+	"modkit",
+	"root",
+	"data/common/shared/config",
+	"data/paths.cfgpack",
+	"dinput8.dll",
+	"dbghelp.dll",
+)  # what the game and an install of the modkit write
 
 
 def steam_libraries():
@@ -58,6 +73,34 @@ def game_dir():
 	if not path or not (path / "starter_x64.exe").is_file():
 		sys.exit("gtctl: game not found; set GT_GAME_DIR to the folder that holds starter_x64.exe")
 	return path
+
+
+def pid_file(game):
+	return RUNTIME / f"gtctl-{zlib.crc32(str(game.resolve()).encode()):08x}.pid"
+
+
+def sandbox(args):
+	"""A copy for tests: hard links to the big files, and real copies of all that the game writes."""
+	source, target = game_dir(), Path(args.dir).resolve()
+	if target.exists():
+		sys.exit(f"gtctl: {target} exists")
+	if (source / SANDBOX).exists():
+		sys.exit("gtctl: the source is a sandbox itself")
+	try:
+		shutil.copytree(
+			source, target, copy_function=os.link, ignore=lambda d, names: [n for n in names if Path(d, n).relative_to(source).as_posix() in WRITTEN]
+		)
+	except (OSError, shutil.Error) as error:
+		sys.exit(f"gtctl: cannot link the game's files (the sandbox must be on the same disk): {str(error)[:300]}")
+	for name in WRITTEN:
+		if (source / name).is_dir():
+			shutil.copytree(source / name, target / name)
+		elif (source / name).exists():
+			shutil.copy2(source / name, target / name)
+	(target / SANDBOX).parent.mkdir(exist_ok=True)
+	(target / SANDBOX).write_text(f"{source}\n")
+	print(target)
+	return 0
 
 
 def follow(log, pattern, timeout, start=0):
@@ -130,8 +173,12 @@ def proton():
 
 def run(args):
 	game = game_dir()
-	if PID_FILE.exists():
+	pid = pid_file(game)
+	if pid.exists():
 		sys.exit("gtctl: a game is running; gtctl stop first")
+	if args.menu and not (game / SANDBOX).exists():
+		# a battle started in the menu runs on the player's own profile and replaces his autosave
+		sys.exit("gtctl: --menu works in a sandbox only (gtctl sandbox DIR, then GT_GAME_DIR=DIR)")
 	profile = game / "users/profiles" / args.profile
 	if not profile.is_dir():  # a copy: the real profile is synced by Steam Cloud
 		shutil.copytree(game / "users/profiles/cloud", profile)
@@ -139,11 +186,13 @@ def run(args):
 		(game / "modkit" / "modkit.log").write_bytes(b"")  # wait and cmd read this run's lines only
 	if sys.platform == "win32":
 		child = subprocess.Popen([str(game / "starter_x64.exe"), *program(args)], cwd=game)
-		PID_FILE.write_text(f"{child.pid} ")
+		pid.write_text(f"{child.pid} ")
 		print(f"started, pid {child.pid}")
 		return 0
 	steam, libraries = steam_libraries()
 	library = next(apps for apps in libraries if (apps / f"appmanifest_{APP}.acf").is_file())
+	compat = Path(os.environ.get("GT_PREFIX") or (game / "modkit/prefix" if (game / SANDBOX).exists() else library / "compatdata" / APP))
+	compat.mkdir(parents=True, exist_ok=True)
 	prefix = proton()
 	env = dict(os.environ)
 	sink = ""
@@ -154,28 +203,29 @@ def run(args):
 		env["PULSE_SINK"] = SINK
 	env.update(
 		STEAM_COMPAT_CLIENT_INSTALL_PATH=str(steam),
-		STEAM_COMPAT_DATA_PATH=str(library / "compatdata" / APP),
+		STEAM_COMPAT_DATA_PATH=str(compat),
 		STEAM_COMPAT_INSTALL_PATH=str(game),
 		STEAM_COMPAT_LIBRARY_PATHS=str(library),
-		PRESSURE_VESSEL_FILESYSTEMS_RW=f"{library.parent}:{Path(prefix[-2]).parent}",  # Proton may sit in another library
+		PRESSURE_VESSEL_FILESYSTEMS_RW=f"{library.parent}:{Path(prefix[-2]).parent}:{game}:{compat}",  # they may sit in different places
 		SteamAppId=APP,
 		SteamGameId=APP,
 		ENABLE_GAMESCOPE_WSI="0",  # the gamescope layer crashes on some NVIDIA drivers
 	)
-	env.setdefault("WINEDLLOVERRIDES", "dinput8=n,b")  # Wine takes its own dinput8 unless told to try the game folder first
+	env.setdefault("WINEDLLOVERRIDES", "dinput8,dbghelp=n,b")  # Wine takes its own DLLs unless told to try the game folder first
 	width, height = args.size.split("x")
 	command = ["gamescope", "--backend", "headless", "-W", width, "-H", height, "-w", width, "-h", height, "--"]
 	command += [*prefix, str(game / "starter_x64.exe"), *program(args)]
 	with open(game / "modkit" / "run.log", "wb") if (game / "modkit").is_dir() else open(os.devnull, "wb") as out:
 		child = subprocess.Popen(command, cwd=game, env=env, stdout=out, stderr=out, start_new_session=True)
-	PID_FILE.write_text(f"{child.pid} {sink}")
+	pid.write_text(f"{child.pid} {sink}")
 	print(f"started, pid {child.pid}")
 	return 0
 
 
 def program(args):
-	"""The starter's arguments for the tactical battle saved last."""
-	# never the menu (opgame): a battle started there runs on the player's own profile and replaces his autosave
+	"""The starter's arguments for the tactical battle saved last; none for the menu."""
+	if args.menu:
+		return []
 	return [
 		"root\\programs\\tacgame.progpack,",
 		os.environ.get("GT_IMAGE", "data\\common\\shared\\config\\tacgame_image.cfgpack") + ",",
@@ -188,7 +238,9 @@ def program(args):
 
 
 def gamescope_env():
-	return dict(os.environ, GAMESCOPE_WAYLAND_DISPLAY="gamescope-0")
+	log = game_dir() / "modkit/run.log"
+	name = re.findall(r"wayland display '([^']+)'", log.read_text(errors="replace")) if log.is_file() else []
+	return dict(os.environ, GAMESCOPE_WAYLAND_DISPLAY=name[-1] if name else "gamescope-0")
 
 
 def shot(args):
@@ -207,10 +259,11 @@ def shot(args):
 
 
 def stop(_args):
-	if not PID_FILE.exists():
+	file = pid_file(game_dir())
+	if not file.exists():
 		return 0
-	pid, _, sink = PID_FILE.read_text().partition(" ")
-	PID_FILE.unlink()
+	pid, _, sink = file.read_text().partition(" ")
+	file.unlink()
 	if sys.platform == "win32":
 		subprocess.run(["taskkill", "/PID", pid, "/T", "/F"], capture_output=True, check=False)
 		return 0
@@ -222,7 +275,7 @@ def stop(_args):
 		os.killpg(int(pid), signal.SIGKILL)
 	except ProcessLookupError:
 		pass
-	if sink:  # the null sink that run made
+	if sink and not list(RUNTIME.glob("gtctl-*.pid")):  # the null sink that run made, and no other game plays to it
 		subprocess.run(["pactl", "unload-module", sink], capture_output=True, check=False)
 	return 0
 
@@ -234,7 +287,11 @@ def main():
 	p = sub.add_parser("run")
 	p.add_argument("-p", "--profile", default="modtest")
 	p.add_argument("--size", default="1600x900")
+	p.add_argument("--menu", action="store_true")
 	p.set_defaults(fn=run)
+	p = sub.add_parser("sandbox")
+	p.add_argument("dir")
+	p.set_defaults(fn=sandbox)
 	p = sub.add_parser("cmd")
 	p.add_argument("command", nargs="+")
 	p.add_argument("-t", "--timeout", type=float, default=10)

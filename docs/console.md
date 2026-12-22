@@ -17,6 +17,8 @@ default. On Windows, `run` opens the game in its own window, and `shot` does not
 | `gtctl wait REGEX [-t SECS]`          | Wait for a new line in `modkit.log`. `--engine`: the game's log. `--all`: from the start. Exit 124 on timeout |
 | `gtctl shot FILE.png`                 | Screenshot of the game that `run` started                                                                     |
 | `gtctl stop`                          | Stop the game that `run` started                                                                              |
+| `gtctl sandbox DIR`                   | Copy the game for tests: hard links, with profiles, settings and logs of its own. DIR is on the game's disk   |
+| `gtctl run --menu`                    | Start at the game's menu. Only in a sandbox: a battle from the menu replaces the player's autosave            |
 
 `run` uses a copy of your profile (`users/profiles/modtest`), so a test never changes your own saves. Save a quick
 battle in the game once: `run` starts that one.
