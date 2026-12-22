@@ -25,6 +25,7 @@
 - The driver and the gunners stay in a taken carrier. The AI of their squad sent them out.
 - A taken gun or mortar stays where the player puts it, also when its squad marches on. Its crew did not get ready to fire.
 - A machine gun in a pillbox obeys the player.
+- Time runs at normal speed while a mod has a unit. Some missions speed a calm time up by themselves.
 - The round count of a soldier holds every type of shell that fits his weapon.
 - A camera that a mod puts high above the ground does not open the map of the game.
 - Linux: the game no longer hangs at its start, or on the way back from a battle to the menu. Wine and libX11 have a deadlock there, also without mods. The new `dbghelp.dll` prevents both.

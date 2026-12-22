@@ -284,13 +284,17 @@ namespace build
 	inline constexpr uintptr_t human_turning       = 0x42e8; // u8: his body is far off the aim, shots wait
 
 	// i_intereff: the interface of a battle
-	inline constexpr uintptr_t intereff_mode       = 0x350;  // u32: 0 deployment, 1 and 2 battle, 3 statistics
-	inline constexpr uintptr_t intereff_menu       = 0x1005; // u8 the menu of the Escape key is open
-	inline constexpr uintptr_t intereff_deployment = 0x1009; // u8, and at +1 its start
-	inline constexpr uintptr_t intereff_ended      = 0x100c; // u8 the battle is over
-	inline constexpr uintptr_t intereff_question   = 0xf18;  // u32 the message box, 7 for none
-	inline constexpr uintptr_t intereff_leaving    = 0xeec;  // u32 stage of the save before it leaves the battle, 0 for none
-	inline constexpr uintptr_t mapeff_shown        = 0x288;  // i_mapeff, u8: the map or the briefing covers the screen
+	inline constexpr uintptr_t intereff_mode         = 0x350;  // u32: 0 deployment, 1 and 2 battle, 3 statistics
+	inline constexpr uintptr_t intereff_speed_up     = 0x3bc;  // u32 levels of time speed it adds each half second
+	inline constexpr uintptr_t intereff_vt_pace      = 0xc0;   // u8 pace( intereff, int ), for the mission script: 0 pause, 1 normal, 2 fast
+	inline constexpr uintptr_t gamespec_vt_set_speed = 0xa0;   // void( gamespec, int ): the level of time speed, -3..10
+	inline constexpr uintptr_t gamespec_vt_speed     = 0xa8;   // int( gamespec )
+	inline constexpr uintptr_t intereff_menu         = 0x1005; // u8 the menu of the Escape key is open
+	inline constexpr uintptr_t intereff_deployment   = 0x1009; // u8, and at +1 its start
+	inline constexpr uintptr_t intereff_ended        = 0x100c; // u8 the battle is over
+	inline constexpr uintptr_t intereff_question     = 0xf18;  // u32 the message box, 7 for none
+	inline constexpr uintptr_t intereff_leaving      = 0xeec;  // u32 stage of the save before it leaves the battle, 0 for none
+	inline constexpr uintptr_t mapeff_shown          = 0x288;  // i_mapeff, u8: the map or the briefing covers the screen
 
 	// i_gamecam: the free camera
 	inline constexpr uintptr_t gamecam_vt_to_map = 0x98;  // u8 to_map( gamecam ): 1 when the camera is so high, or low, that the game shows the map, or hides it

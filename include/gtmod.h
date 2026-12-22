@@ -186,6 +186,7 @@ extern "C"
 
 		// Gives one vehicle to the player: its AI driver and gunner stop, and vehicle_input steers it.
 		// Returns -1 for NULL, a vehicle without a live crew, and an aircraft that is shot down or has flown home.
+		// Time goes back to normal speed, and a mission script cannot speed it up until the release. The player can.
 		int ( *vehicle_take )( void* vehicle );
 		void ( *vehicle_release )( void );
 

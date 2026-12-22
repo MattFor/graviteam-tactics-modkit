@@ -56,6 +56,7 @@ namespace
 	leave_fn ai_leave;
 	void ( *ai_carry )( void*, float*, float* );
 	void ( *ai_pillbox )( void*, float );
+	uint8_t ( *ai_pace )( void*, int );
 
 	float clamp( float value, float low, float high )
 	{
@@ -923,6 +924,23 @@ namespace
 		return old;
 	}
 
+	// A mission script speeds a calm time up for the commander. Nobody can drive at ten times the speed.
+	uint8_t pace_guard( void* face, int mode )
+	{
+		return mode == 2 && ( mk::vehicle_taken() || mk::soldier_taken() ) ? 1 : ai_pace( face, mode );
+	}
+
+	void normal_speed()
+	{
+		void* face = mk::find( "i_intereff", "intereff" );
+		void* spec = mk::find( "i_gamespec", "gamespec" );
+		if ( face && spec && slot<int ( * )( void* )>( spec, build::gamespec_vt_speed )( spec ) > 0 )
+		{
+			at<uint32_t>( face, build::intereff_speed_up ) = 0;
+			slot<void ( * )( void*, int )>( spec, build::gamespec_vt_set_speed )( spec, 0 );
+		}
+	}
+
 	bool install()
 	{
 		if ( ai_drive )
@@ -940,6 +958,10 @@ namespace
 		{
 			mk::log( "cannot hook the vehicle step: the AI keeps them" );
 			return false;
+		}
+		if ( void* face = mk::find( "i_intereff", "intereff" ) )
+		{
+			ai_pace = ( uint8_t ( * )( void*, int ) )mk::hook_vtable( at<void*>( face, 0 ), build::intereff_vt_pace, ( void* )pace_guard );
 		}
 		void* vtable  = physic + build::techn_vtable;
 		ai_aim        = ( aim_fn )mk::hook_vtable( vtable, build::techn_vt_aim, ( void* )aim_guard );
@@ -1052,6 +1074,7 @@ int mk::vehicle_take( void* vehicle )
 	height = at<float>( vehicle, build::techn_flight_height );
 	taken  = vehicle;
 	snprintf( taken_name, sizeof taken_name, "%s", unit_name( vehicle ) );
+	normal_speed();
 	for ( uint32_t i = 0; char* seat = place_of( vehicle, i ); ++i )
 	{
 		// an order to get out from before does not count
@@ -1260,6 +1283,7 @@ int mk::soldier_take( void* unit )
 	at<float>( unit, build::human_busy ) = -1; // a man who got out of a vehicle runs away from it for a while
 	soldier                              = unit;
 	snprintf( soldier_name, sizeof soldier_name, "%s", unit_name( unit ) );
+	normal_speed();
 	return 0;
 }
 
