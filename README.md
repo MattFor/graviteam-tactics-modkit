@@ -6,7 +6,7 @@
 
 Mod loader, mod API and tools for Graviteam Tactics: Tunisia 1943 and Mius-Front.
 
-![Direct Control, a mod made with the modkit: the player drives a Sherman and fires its gun.](docs/images/direct-control.png)
+![Four views of the modkit: the start of a mod in C++, a Sherman that fires because of a console call, the log of the loader and the console, and the ammunition table of the game printed by gtdata](docs/images/showcase.png)
 
 ## Features
 
