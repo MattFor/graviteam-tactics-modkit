@@ -23,6 +23,8 @@
 - `reload` in the state of a vehicle tells the seconds until the weapon is loaded. It was 0 or -1.
 - The gunner of a taken vehicle goes inside when he stands in the open hatch. His gun did not turn or fire before.
 - The driver and the gunners stay in a taken carrier. The AI of their squad sent them out.
+- A taken gun or mortar stays where the player puts it, also when its squad marches on. Its crew did not get ready to fire.
+- A machine gun in a pillbox obeys the player.
 - The round count of a soldier holds every type of shell that fits his weapon.
 - A camera that a mod puts high above the ground does not open the map of the game.
 - Linux: the game no longer hangs at its start, or on the way back from a battle to the menu. Wine and libX11 have a deadlock there, also without mods. The new `dbghelp.dll` prevents both.
