@@ -38,11 +38,11 @@ unzip graviteam-tactics-modkit.zip
 On Windows, extract the zip into the game folder and start the game as usual.
 
 On Linux, set the Steam launch options to `WINEDLLOVERRIDES="dinput8,dbghelp=n,b" %command%` for the first start.
-The loader then saves this setting for the game, and you can clear the launch options.
+The loader then saves this setting for the game. After that, the launch options can be empty again.
 
 A mod goes in `modkit/mods`. The loader makes that folder at the first start.
 
-A mod is a program: it can do everything on your PC that you can. Install only mods from people you trust.
+A mod is a program with all the rights of the user who starts the game. Install only mods from a trusted source.
 
 ### Mods
 
@@ -63,7 +63,7 @@ cp example.dll "$(tools/gtctl path)/modkit/mods/"
 Then try it in a battle that runs without a window (Linux):
 
 ```sh
-tools/gtctl run                    # start the battle you saved last, hidden and silent
+tools/gtctl run                    # start the last saved battle, hidden and silent
 tools/gtctl cmd help               # all commands, with those that mods added
 tools/gtctl cmd objects i_techn    # list the vehicles
 tools/gtctl shot battle.png        # screenshot

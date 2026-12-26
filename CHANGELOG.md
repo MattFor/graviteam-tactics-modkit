@@ -69,7 +69,7 @@
 - The round count of a soldier holds every type of shell that fits his weapon.
 - A camera that a mod puts high above the ground does not open the map of the game.
 - Linux: the game no longer hangs at its start, or on the way back from a battle to the menu. Wine and libX11 have a deadlock there, also without mods. The new `dbghelp.dll` prevents both.
-- `gtdata unpack` writes only inside the folder you give it, also when a pack holds names such as `..`.
+- `gtdata unpack` writes only inside the given folder, also when a pack holds names such as `..`.
 - The console's `read` and `dump` refuse a size that is too large. The game crashed.
 
 ## [1.0.2] - 00:18 CET 20-12-2026

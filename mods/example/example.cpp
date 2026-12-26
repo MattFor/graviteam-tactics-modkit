@@ -1,5 +1,5 @@
 // Example mod: logs the speed of the selected vehicle once a second and adds the console command "speed".
-// Copy this folder to start a mod of your own (docs/writing-a-mod.md).
+// Copy this folder to start a new mod (docs/writing-a-mod.md).
 #include "gtmod.h"
 
 #include <cstdio>

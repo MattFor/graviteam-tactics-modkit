@@ -6,7 +6,7 @@ description there.
 
 ## Start
 
-1. Copy `include/gtmod.h` and `mods/example/example.cpp` into a folder of your own. Rename the `.cpp` file.
+1. Copy `include/gtmod.h` and `mods/example/example.cpp` into a new folder. Rename the `.cpp` file.
 2. Build it. Link with `-static`: the game folder has no MinGW runtime DLLs.
 3. Copy the DLL to `<game>/modkit/mods` and start the game.
 
@@ -74,7 +74,7 @@ row without a key name, such as an action, is not saved.
 ## Rules
 
 - `gtm_mod_init` and every handler run on the game's main thread. Call the API only from there.
-- Return 0 from `gtm_mod_init` to stay loaded. First check that `api->version` is not below the version your mod
+- Return 0 from `gtm_mod_init` to stay loaded. First check that `api->version` is not below the version the mod
   needs. A newer loader keeps every function of the older ones.
 - Give captured keys and the cursor back while `in_battle` is 0. The player needs them for the menu.
 - A mod that crashes in a handler, a command or an option is switched off until the next start of the game. The loader
@@ -85,7 +85,7 @@ row without a key name, such as an action, is not saved.
   one frame to the next: call `find` again, or `vehicle_taken` and `soldier_taken` for the player's unit.
 - Draw only in a handler of the `render` message of `i_cursor:cursor`. With `GTM_AFTER` the drawing lies over the
   game's own interface.
-- A hook that you set with `on_message` outlives its object: the loader installs it again each time the object
+- A hook set with `on_message` outlives its object: the loader installs it again each time the object
   appears.
 - The game's "tick" messages carry the frame time as a float at `message + 0x10`, in seconds of game time.
 - `session( -1 )` tells whether a multiplayer battle runs. Then the units of other players are not the mod's to change.

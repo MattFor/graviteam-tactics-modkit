@@ -1,7 +1,7 @@
 # Console
 
 The loader runs commands in the game while it plays. Use them to look at engine objects, to try a function call
-before you write code for it, and to script a test.
+before the code for it exists, and to script a test.
 
 ## gtctl
 
@@ -20,7 +20,7 @@ default. On Windows, `run` opens the game in its own window, and `shot` does not
 | `gtctl sandbox DIR`                   | Copy the game for tests: hard links, with profiles, settings and logs of its own. DIR is on the game's disk   |
 | `gtctl run --menu`                    | Start at the game's menu. Only in a sandbox: a battle from the menu replaces the player's autosave            |
 
-`run` uses a copy of your profile (`users/profiles/modtest`), so a test never changes your own saves. Save a quick
+`run` uses a copy of the profile (`users/profiles/modtest`), so a test never changes the real saves. Save a quick
 battle in the game once: `run` starts that one.
 
 `GT_IMAGE` plays another battle description, a path in the game folder. Each mission pack holds one:
@@ -31,7 +31,7 @@ With Proton Experimental 11, Mius-Front often stops at its start after `Load dat
 Wine deadlocks there between two threads of the game. Proton 10.0 starts it each time: set `GT_PROTON` to its
 folder. Proton 10.0 replaces a prefix that a newer Proton made; the game keeps its saves in its own folder.
 
-`run` never opens the game's menu. A battle that starts from the menu runs on your own profile, and it replaces the
+`run` never opens the game's menu. A battle that starts from the menu runs on the real profile, and it replaces the
 saved battle and the autosave there.
 
 `stop` ends the game without a normal exit. The game then keeps the engine log of that run as
