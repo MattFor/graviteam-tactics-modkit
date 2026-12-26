@@ -416,7 +416,7 @@ extern "C"
 		// Hits do nothing to the unit and the men in it while on is 1. NULL: every unit of the player's side.
 		void ( *unit_protect )( void* unit, int on );
 
-		// Puts back the ammunition the unit had at the start of the battle, and the fuel.
+		// Fills up the ammunition to the full stock, and the fuel. A mission can start a unit with less than that.
 		int ( *unit_refill )( void* unit );
 
 		// Repairs a vehicle, puts out its fire and heals its live crew, or heals a live soldier. A destroyed vehicle stays so.

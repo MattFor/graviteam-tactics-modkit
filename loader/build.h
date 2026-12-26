@@ -308,7 +308,7 @@ namespace build
 	inline constexpr uintptr_t techn_vt_splinters     = 0xb30;        // void( techn, source*, u64, float* point, float, int, u32 )
 	inline constexpr uintptr_t human_vt_hit           = 0x290;        // void( human, hit*, int kind, source*, int )
 	inline constexpr uintptr_t human_vt_wave          = 0x8a0;        // void( human, float*, float, u64 ): the wave of an explosion
-	inline constexpr uintptr_t shell_stock            = 0x14;         // u32 rounds at the start of the battle
+	inline constexpr uintptr_t shell_stock            = 0x14;         // u32 rounds of a full stock
 
 	// sights. A sight handle is an index into the types of i_sightman
 	inline constexpr uintptr_t techn_sights       = 0x1ff0; // sight[]; the count follows at +0xc
