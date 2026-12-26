@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- On Windows, mods control vehicles and soldiers. A unit could be taken over there, but it did not obey.
+- `gtctl stop` also stops a battle that was started from the menu on Windows.
+
 ## [1.3.0] - 15:21 CET 26-12-2026
 
 ### Added

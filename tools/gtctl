@@ -264,8 +264,10 @@ def stop(_args):
 		return 0
 	pid, _, sink = file.read_text().partition(" ")
 	file.unlink()
-	if sys.platform == "win32":
-		subprocess.run(["taskkill", "/PID", pid, "/T", "/F"], capture_output=True, check=False)
+	if sys.platform == "win32":  # by its path: the menu ends when it starts a battle, and the battle has another id
+		own = "Get-Process starter_x64 -ErrorAction SilentlyContinue | Where-Object Path -eq $env:GTCTL_EXE | Stop-Process -Force"
+		exe = str(game_dir().resolve() / "starter_x64.exe")
+		subprocess.run(["powershell", "-NoProfile", "-Command", own], env=dict(os.environ, GTCTL_EXE=exe), capture_output=True, check=False)
 		return 0
 	try:
 		os.killpg(int(pid), signal.SIGTERM)

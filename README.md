@@ -21,8 +21,8 @@ Mod loader, mod API and tools for Graviteam Tactics: Tunisia 1943 and Mius-Front
 
 ## Requirements
 
-- Graviteam Tactics: Tunisia 1943 or Mius-Front from Steam. Tested on Linux with Proton. On Windows
-  only the start of the loader is tested.
+- Graviteam Tactics: Tunisia 1943 or Mius-Front from Steam. Tested on Windows 11 and on Linux
+  with Proton.
 - The game build in [docs/engine.md](docs/engine.md#game-builds). On another build the loader turns itself off and
   says so in `modkit/modkit.log`.
 

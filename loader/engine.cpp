@@ -286,44 +286,31 @@ static void patch( void* where, const void* bytes, size_t n )
 	FlushInstructionCache( GetCurrentProcess(), where, n );
 }
 
-// A 14-byte "jmp target" within reach of a rel32 at site.
-static void* near_jump( const uint8_t* site, void* target )
+// A 14-byte "jmp target" within reach of a rel32 at site: in the first page of the site's own library, behind its header.
+// On Windows the game takes all memory around its libraries, so a page of our own does not fit there.
+static void* near_jump( const uint8_t* site, const void* target )
 {
-	static uint8_t* pages[8];
-	static size_t   used[8];
-	int             i = 0;
-	for ( ; i < 8 && pages[i]; ++i )
-	{
-		if ( llabs( pages[i] - site ) < 0x70000000 && used[i] + 16 <= 0x1000 )
-		{
-			break;
-		}
-	}
-	if ( i == 8 )
+	HMODULE library;
+	if ( !GetModuleHandleExA( GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, ( const char* )site, &library ) )
 	{
 		return nullptr;
 	}
-	if ( !pages[i] )
+	auto                 base      = ( uint8_t* )library;
+	auto                 header    = ( const IMAGE_NT_HEADERS* )( base + ( ( const IMAGE_DOS_HEADER* )base )->e_lfanew );
+	static const uint8_t empty[16] = {};
+	for ( size_t at = ( header->OptionalHeader.SizeOfHeaders + 15 ) & ~size_t( 15 ); at + 16 <= 0x1000; at += 16 )
 	{
-		// the first free block below the call site: libraries sit close together, so it is near
-		for ( auto at = ( uintptr_t )site & ~( uintptr_t )0xffff; at > 0x10000 && ( uintptr_t )site - at < 0x70000000 && !pages[i]; at -= 0x10000 )
+		uint8_t* stub = base + at;
+		if ( mk::readable( stub, 16 ) && !memcmp( stub, empty, 16 ) )
 		{
-			MEMORY_BASIC_INFORMATION info;
-			if ( VirtualQuery( ( void* )at, &info, sizeof info ) && info.State == MEM_FREE )
-			{
-				pages[i] = ( uint8_t* )VirtualAlloc( ( void* )at, 0x1000, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE );
-			}
-		}
-		if ( !pages[i] )
-		{
-			return nullptr;
+			uint8_t jump[14] = { 0xff, 0x25 }; // jmp [rip+0]
+			memcpy( jump + 6, &target, 8 );
+			patch( stub, jump, sizeof jump );
+			DWORD old;
+			return VirtualProtect( stub, sizeof jump, PAGE_EXECUTE_READ, &old ) ? stub : nullptr;
 		}
 	}
-	uint8_t* stub = pages[i] + used[i];
-	used[i] += 16;
-	memcpy( stub, "\xff\x25\x00\x00\x00\x00", 6 ); // jmp [rip+0]
-	memcpy( stub + 6, &target, 8 );
-	return stub;
+	return nullptr;
 }
 
 // Points the "call rel32" at site to target. Returns the function it called before, or null when site is no such call.

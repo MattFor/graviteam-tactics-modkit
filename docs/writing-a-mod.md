@@ -108,4 +108,5 @@ tools/gtctl stop
 Write the facts that a test needs into a console command of the mod, as the `state` command of Direct Control does.
 Then a test is a shell script that sends keys and compares numbers: see its `tests/battle`, and `tests/loader` here.
 
-`gtctl run` hides the game on Linux only. `gtctl` is not tested on Windows yet.
+`gtctl run` hides the game on Linux only. On Windows the game opens in a window and stops while another window is in
+front, and `gtctl shot` does not work.
