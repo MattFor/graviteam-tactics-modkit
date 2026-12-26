@@ -14,15 +14,15 @@ Mod loader, mod API and tools for Graviteam Tactics: Tunisia 1943 and Mius-Front
 - The options of all mods, with their keys, are in one menu in the game. `Insert` opens it.
 - A mod that crashes is switched off, and the game goes on.
 - The mod API is one C header: engine messages, keys, vehicles, aircraft, soldiers, sights, damage, camera, drawing.
-- On Linux it also prevents a deadlock of Wine at the start of the game.
+- On Linux it prevents a deadlock of Wine at the start.
 - A console reads and writes memory, calls engine functions and presses keys in the running game, from a shell.
 - `gtctl` plays a battle on a hidden display, sends commands and takes screenshots.
 - `gtdata` unpacks the game's packs and prints its configs. `gtre` decompiles its libraries with Ghidra.
 
 ## Requirements
 
-- Graviteam Tactics: Tunisia 1943 or Mius-Front from Steam. Tested on Linux with Proton. On Windows the loader starts
-  with the game; mods in a battle are not tested there yet.
+- Graviteam Tactics: Tunisia 1943 or Mius-Front from Steam. Tested on Linux with Proton. On Windows
+  only the start of the loader is tested.
 - The game build in [docs/engine.md](docs/engine.md#game-builds). On another build the loader turns itself off and
   says so in `modkit/modkit.log`.
 
@@ -35,10 +35,10 @@ curl -LO https://github.com/MattFor/graviteam-tactics-modkit/releases/latest/dow
 unzip graviteam-tactics-modkit.zip
 ```
 
-On Windows, extract the zip into the game folder and start the game as usual.
+On Windows, extract the zip into the game folder.
 
 On Linux, set the Steam launch options to `WINEDLLOVERRIDES="dinput8,dbghelp=n,b" %command%` for the first start.
-The loader then saves this setting for the game. After that, the launch options can be empty again.
+The loader saves this setting. Then clear the launch options.
 
 A mod goes in `modkit/mods`. The loader makes that folder at the first start.
 
@@ -49,7 +49,7 @@ A mod is a program with all the rights of the user who starts the game. Install 
 - [Direct Control](https://github.com/MattFor/graviteam-tactics-direct-control): take over any vehicle, gun or soldier.
 - [Minimap](https://github.com/MattFor/graviteam-tactics-minimap): the battle from above in a corner.
 - [Cheat Menu](https://github.com/MattFor/graviteam-tactics-cheat-menu): no damage, endless ammunition, repairs.
-- [Multiplayer](https://github.com/MattFor/graviteam-tactics-multiplayer): battles together or against each other over the internet.
+- [Multiplayer](https://github.com/MattFor/graviteam-tactics-multiplayer): battles over the internet.
 
 ## Usage
 
