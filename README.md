@@ -38,11 +38,12 @@ unzip graviteam-tactics-modkit.zip
 On Windows, extract the zip into the game folder.
 
 On Linux, set the Steam launch options to `WINEDLLOVERRIDES="dinput8,dbghelp=n,b" %command%` for the first start.
-The loader saves this setting. Then clear the launch options.
+The loader saves this setting. Then clear them.
 
 A mod goes in `modkit/mods`. The loader makes that folder at the first start.
+The co-op mod gtmf-coop has its own `dinput8.dll`: install only one of the two.
 
-A mod is a program with all the rights of the user who starts the game. Install only mods from a trusted source.
+A mod has all the rights of the user who starts the game. Install only trusted mods.
 
 ### Mods
 

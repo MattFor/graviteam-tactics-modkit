@@ -7,12 +7,12 @@ and each fact here was confirmed in the running game with the [console](console.
 
 The loader fits one build of the engine:
 
-| Game                            | Engine          | Build                                | Modkit       |
-|---------------------------------|-----------------|--------------------------------------|--------------|
-| Graviteam Tactics: Tunisia 1943 | GRAVITECH3 6.02 | `Dec 18 2026 16:03:54 final release` | 1.0.2        |
-| Graviteam Tactics: Mius-Front   | GRAVITECH3 6.02 | `Dec 18 2026 16:03:54 final release` | 1.0.2        |
-| Graviteam Tactics: Tunisia 1943 | GRAVITECH3 6.02 | `Nov 21 2026 16:21:40 final release` | 1.0.0, 1.0.1 |
-| Graviteam Tactics: Mius-Front   | GRAVITECH3 6.02 | `Nov 21 2026 16:21:40 final release` | 1.0.1        |
+| Game                            | Engine          | Build                                | Modkit          |
+|---------------------------------|-----------------|--------------------------------------|-----------------|
+| Graviteam Tactics: Tunisia 1943 | GRAVITECH3 6.02 | `Dec 18 2026 16:03:54 final release` | 1.0.2 and later |
+| Graviteam Tactics: Mius-Front   | GRAVITECH3 6.02 | `Dec 18 2026 16:03:54 final release` | 1.0.2 and later |
+| Graviteam Tactics: Tunisia 1943 | GRAVITECH3 6.02 | `Nov 21 2026 16:21:40 final release` | 1.0.0, 1.0.1    |
+| Graviteam Tactics: Mius-Front   | GRAVITECH3 6.02 | `Nov 21 2026 16:21:40 final release` | 1.0.1           |
 
 Both games ship the same libraries, byte for byte.
 
