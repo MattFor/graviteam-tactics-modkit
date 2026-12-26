@@ -44,7 +44,8 @@ own, with CMake, options, a battle test and a release.
 | Look through a soldier's eyes      | `soldier_eye`                                                                         |
 | Move the camera                    | `camera_set`, `camera_get`, `camera_fov`                                              |
 | Find what the player aims at       | `ray_hit`, `ground_hit`, `screen_point`                                               |
-| Draw on the screen                 | `draw_string`, `text_width`, `draw_rect`, `draw_line`, `draw_size`                    |
+| Draw on the screen                 | `draw_string`, `text_width`, `draw_rect`, `draw_rects`, `draw_line`, `draw_size`      |
+| Play with others                   | `session`, `hand_get`, `hand_set`, `unit_damage_get`, `unit_damage_set`               |
 | Change engine code                 | `hook_call`, `hook_vtable`                                                            |
 | Talk to a shell                    | `log`, `add_command`                                                                  |
 
@@ -53,7 +54,8 @@ own, with CMake, options, a battle test and a release.
 ## Options
 
 The options of all mods are in one menu, and the player opens it with `Insert`. A mod gives it an array of rows: keys,
-switches, numbers, choices and actions. Each row points to a `float` of the mod.
+switches, numbers, choices, text and actions. Each row points to a `float` of the mod, and a text row to its characters.
+A row with the label `""` is not in the menu until it gets another label.
 
 ```c
 static float size = 300, key = 'M';
@@ -86,6 +88,7 @@ row without a key name, such as an action, is not saved.
 - A hook that you set with `on_message` outlives its object: the loader installs it again each time the object
   appears.
 - The game's "tick" messages carry the frame time as a float at `message + 0x10`, in seconds of game time.
+- `session( -1 )` tells whether a multiplayer battle runs. Then the units of other players are not the mod's to change.
 - What the API does not cover, a mod reaches through `find` and offsets of its own. Keep such offsets in one place:
   they change with each game build. [docs/engine.md](engine.md) tells how to find them.
 

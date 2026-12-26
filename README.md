@@ -49,6 +49,7 @@ A mod is a program: it can do everything on your PC that you can. Install only m
 - [Direct Control](https://github.com/MattFor/graviteam-tactics-direct-control): take over any vehicle, gun or soldier.
 - [Minimap](https://github.com/MattFor/graviteam-tactics-minimap): the battle from above in a corner.
 - [Cheat Menu](https://github.com/MattFor/graviteam-tactics-cheat-menu): no damage, endless ammunition, repairs.
+- [Multiplayer](https://github.com/MattFor/graviteam-tactics-multiplayer): battles together or against each other over the internet.
 
 ## Usage
 

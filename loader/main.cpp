@@ -84,6 +84,12 @@ namespace
 		mk::unit_refill,
 		mk::unit_repair,
 		mk::vehicle_reload,
+		mk::draw_rects,
+		mk::hand_get,
+		mk::hand_set,
+		mk::session,
+		mk::unit_damage_get,
+		mk::unit_damage_set,
 	};
 
 	void load_mods()

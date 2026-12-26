@@ -11,7 +11,7 @@ extern "C"
 {
 #endif
 
-#define GTM_API_VERSION 3
+#define GTM_API_VERSION 4
 
 	// An engine message handler. message + 0x08 is its name, message + 0x10 the time step of "tick" and "ctrl_tick".
 	typedef void ( *gtm_message_fn )( void* object, void* message, void* user );
@@ -177,6 +177,31 @@ extern "C"
 		GTM_PARTS
 	};
 
+	// Since version 4: all that one player steers himself, for a multiplayer mod.
+	typedef struct gtm_hand
+	{
+		void*             vehicle; // or NULL
+		gtm_vehicle_input drive;
+		int               place, weapon;                  // as in vehicle_use
+		int               fires, fire_place, fire_weapon; // vehicle_fire was called this many times, last with these
+		void*             soldier;                        // or NULL
+		gtm_soldier_input walk;
+		int               throws; // soldier_throw was called this many times, last with this point
+		float             throw_at[3];
+		int               rides; // soldier_mount or soldier_dismount was called this many times by another mod than that of session,
+		void*             rider; // last for him
+		void*             ride;  // and this vehicle, NULL when he got out
+		int               ride_place;
+	} gtm_hand;
+
+	// Since version 4: what session returns.
+	enum
+	{
+		GTM_SESSION = 1,
+		GTM_GUEST   = 2, // another PC decides: hits do no damage here
+		GTM_CHEATS  = 4  // the host allows cheats
+	};
+
 	// Since version 3: one line of a page in the options menu.
 	enum
 	{
@@ -185,7 +210,9 @@ extern "C"
 		GTM_NUMBER, // value from low to high in steps
 		GTM_CHOICE, // value is the index of one of choices
 		GTM_KEY,    // value is a Windows virtual-key code, 0 for none
-		GTM_ACTION  // a button: changed is called, value may be NULL
+		GTM_ACTION, // a button: changed is called, value may be NULL
+		GTM_TEXT    // since version 4: the player types printable ASCII. choices points to a char[high] of the mod instead,
+		            // value may be NULL, and low 1 shows stars, for a password
 	};
 
 	typedef struct gtm_option
@@ -193,8 +220,8 @@ extern "C"
 		int                kind;
 		const char*        section; // where the value is in the settings file of the mod, modkit/mods/<mod>.ini
 		const char*        key;     // NULL: the value is not saved
-		const char*        label;
-		float*             value; // of the mod. The loader reads it from the file once and writes it when the player changes it
+		const char*        label;   // since version 4: the menu leaves the row out while this is ""
+		float*             value;   // of the mod. The loader reads it from the file once and writes it when the player changes it
 		float              low, high, step;
 		const char* const* choices; // NULL after the last one
 	} gtm_option;
@@ -424,6 +451,24 @@ extern "C"
 
 		// The weapons of a vehicle that load now are ready at once.
 		int ( *vehicle_reload )( void* vehicle );
+
+		// Since version 4. Many filled rectangles of one colour, each x, y, width, height. Much faster than draw_rect for each.
+		void ( *draw_rects )( const float ( *rects )[4], int count, uint32_t argb );
+
+		// For a multiplayer mod: what the player at this PC steers, and the same for a player elsewhere (1 to 7). Call
+		// hand_set for each new state; it takes and releases the units. NULL releases them. Returns -1 when he cannot
+		// have the unit.
+		void ( *hand_get )( gtm_hand* out );
+		int ( *hand_set )( int player, const gtm_hand* state );
+
+		// GTM_SESSION and the others while a multiplayer battle runs, 0 without one. flags -1 only asks. Without
+		// GTM_CHEATS the functions that protect, refill, repair and load do nothing.
+		int ( *session )( int flags );
+
+		// The damage of a vehicle, or the health of a soldier, as bytes for the same unit on another PC. get returns how
+		// many bytes there are, set 0 when they fit the unit; both return -1 for no unit or too little room.
+		int ( *unit_damage_get )( void* unit, uint8_t* out, int size );
+		int ( *unit_damage_set )( void* unit, const uint8_t* from, int size );
 	} gtm_api;
 
 	// Called once on the game's main thread after the engine has started. Return 0 to stay loaded.

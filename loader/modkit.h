@@ -15,7 +15,8 @@ namespace mk
 	void*       iat_patch( HMODULE mod, const char* dll, const char* fn, void* repl );
 
 	// guard.cpp: a mod is an index, 0 is the loader itself
-	inline constexpr int max_mods = 32;
+	inline constexpr int max_mods    = 32;
+	inline constexpr int max_players = 8;
 	void                 guard_init( HMODULE self );
 	int                  mod_add( HMODULE dll, const char* name );
 	const char*          mod_name( int mod );
@@ -70,13 +71,19 @@ namespace mk
 	bool  ray( const float from[3], const float to[3], void* skip, float out[3], void** unit );
 
 	// status.cpp
-	int   vehicle_shell_info( void* vehicle, int index, gtm_shell_info* out );
-	int   vehicle_damage( void* vehicle, float* out, int count );
-	float vehicle_fuel( void* vehicle );
-	void  unit_protect( void* unit, int on );
-	int   unit_refill( void* unit );
-	int   unit_repair( void* unit );
-	int   vehicle_reload( void* vehicle );
+	int        vehicle_shell_info( void* vehicle, int index, gtm_shell_info* out );
+	int        vehicle_damage( void* vehicle, float* out, int count );
+	float      vehicle_fuel( void* vehicle );
+	void       unit_protect( void* unit, int on );
+	int        unit_refill( void* unit );
+	int        unit_repair( void* unit );
+	int        vehicle_reload( void* vehicle );
+	void       hand_get( gtm_hand* out );
+	int        hand_set( int player, const gtm_hand* state );
+	int        session( int flags );
+	extern int session_mod; // the mod that called session
+	int        unit_damage_get( void* unit, uint8_t* out, int size );
+	int        unit_damage_set( void* unit, const uint8_t* from, int size );
 
 	// game.cpp
 	void*       selected();
@@ -125,6 +132,7 @@ namespace mk
 	void  draw_text( int x, int y, uint32_t argb, const char* text );
 	void  draw_line( float x0, float y0, float x1, float y1, float width, uint32_t argb );
 	void  draw_rect( float x, float y, float width, float height, uint32_t argb );
+	void  draw_rects( const float ( *rects )[4], int count, uint32_t argb );
 	void  draw_string( float x, float y, float size, uint32_t argb, const char* text );
 	float text_width( float size, const char* text );
 } // namespace mk

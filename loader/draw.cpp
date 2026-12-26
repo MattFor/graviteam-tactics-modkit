@@ -38,17 +38,27 @@ void mk::draw_size_last( int* width, int* height )
 
 void mk::draw_rect( float x, float y, float width, float height, uint32_t argb )
 {
+	const float rect[4] = { x, y, width, height };
+	draw_rects( &rect, 1, argb );
+}
+
+void mk::draw_rects( const float ( *rects )[4], int count, uint32_t argb )
+{
 	void* font  = find( "i_simplefont", "simplefont" );
 	void* lines = find( "i_lines2d", "lines2d" );
 	if ( !font || !lines )
 	{
 		return;
 	}
-	float points[4][4] = { { x, y }, { x + width, y }, { x + width, y + height }, { x, y + height } };
 	slot<void ( * )( void*, float* )>( lines, build::lines_vt_matrix )( lines, matrix( font ) );
 	slot<void ( * )( void*, uint32_t, uint32_t, float )>( lines, build::lines_vt_begin )( lines, 0, 0, 1.0f ); // no outline
 	slot<void ( * )( void*, uint32_t )>( lines, build::lines_vt_fill )( lines, argb );
-	slot<void ( * )( void*, float ( * )[4], uint32_t )>( lines, build::lines_vt_shape )( lines, points, 4 );
+	for ( int i = 0; i < count; ++i )
+	{
+		float x = rects[i][0], y = rects[i][1], right = x + rects[i][2], bottom = y + rects[i][3];
+		float points[4][4] = { { x, y }, { right, y }, { right, bottom }, { x, bottom } };
+		slot<void ( * )( void*, float ( * )[4], uint32_t )>( lines, build::lines_vt_shape )( lines, points, 4 );
+	}
 	slot<void ( * )( void*, uint32_t )>( lines, build::lines_vt_end )( lines, 0 );
 }
 

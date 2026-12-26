@@ -21,11 +21,13 @@ namespace
 		int           row, first; // the selected row, and the first one on the screen
 	};
 
+	const int  most_rows = 128;
 	page       pages[mk::max_mods];
 	int        page_count;
 	int        current;
 	bool       open;
 	bool       binding; // the next key goes to the selected row
+	bool       typing;  // the keys write into the selected row
 	float      opener = VK_INSERT;
 	gtm_option own[]  = {
 		{ GTM_KEY, "keys", "menu", "Open this menu", &opener, 0, 0, 0, nullptr },
@@ -40,15 +42,21 @@ namespace
 
 	bool selectable( const gtm_option& o )
 	{
-		return o.kind != GTM_HEADING;
+		return o.kind != GTM_HEADING && *o.label;
+	}
+
+	char* typed( const gtm_option& o )
+	{
+		return ( char* )o.choices;
 	}
 
 	void save( const page& p, const gtm_option& o )
 	{
-		if ( o.key && o.value )
+		if ( o.key && ( o.value || o.kind == GTM_TEXT ) )
 		{
-			char text[32];
-			snprintf( text, sizeof text, "%g", ( double )*o.value );
+			char number[32];
+			snprintf( number, sizeof number, "%g", o.kind == GTM_TEXT ? 0.0 : ( double )*o.value );
+			const char* text = o.kind == GTM_TEXT ? typed( o ) : number;
 			if ( !WritePrivateProfileStringA( o.section, o.key, text, p.file ) )
 			{
 				mk::log( "cannot write %s: error %lu", p.file, GetLastError() );
@@ -108,6 +116,9 @@ namespace
 			case GTM_KEY:
 				binding = !step;
 				return;
+			case GTM_TEXT:
+				typing = !step;
+				return;
 			case GTM_ACTION:
 				if ( step )
 				{
@@ -131,6 +142,45 @@ namespace
 			{
 				return;
 			}
+		}
+	}
+
+	// The rows with a label, in their order on the screen. Returns how many.
+	int filled( const page& p, int* rows )
+	{
+		int n = 0;
+		for ( int i = 0; i < p.count && n < most_rows; ++i )
+		{
+			if ( *p.options[i].label )
+			{
+				rows[n++] = i;
+			}
+		}
+		return n;
+	}
+
+	// Writes one key into the selected row.
+	void type( page& p, int vk )
+	{
+		char*  text = typed( p.options[p.row] );
+		size_t used = strlen( text ), room = ( size_t )p.options[p.row].high;
+		BYTE   keys[256] = {};
+		WCHAR  out[4];
+		if ( vk == VK_BACK )
+		{
+			text[used ? used - 1 : 0] = 0;
+			return;
+		}
+		for ( int held : { VK_SHIFT, VK_CONTROL, VK_MENU } )
+		{
+			keys[held] = mk::key_down( held ) ? 0x80 : 0;
+		}
+		keys[VK_CAPITAL] = ( BYTE )( GetKeyState( VK_CAPITAL ) & 1 );
+		int n            = ToUnicode( ( UINT )vk, MapVirtualKeyA( ( UINT )vk, MAPVK_VK_TO_VSC ), keys, out, 4, 0 );
+		if ( n == 1 && out[0] >= ' ' && out[0] <= '~' && used + 1 < room )
+		{
+			text[used]     = ( char )out[0];
+			text[used + 1] = 0;
 		}
 	}
 
@@ -173,11 +223,13 @@ namespace
 				current = i;
 			}
 		}
-		int row = p.first + ( int )floorf( ( y - box.y ) / box.row );
-		if ( y < box.y || row < 0 || row >= p.count || row >= p.first + box.shown || !selectable( p.options[row] ) )
+		int rows[most_rows], line = ( int )floorf( ( y - box.y ) / box.row );
+		int count = filled( p, rows );
+		if ( y < box.y || line >= box.shown || p.first + line >= count || !selectable( p.options[rows[p.first + line]] ) )
 		{
 			return;
 		}
+		int row   = rows[p.first + line];
 		p.row     = row;
 		int  kind = p.options[row].kind;
 		bool left = x < box.x + box.width * 0.75f;
@@ -201,6 +253,13 @@ namespace
 			case GTM_KEY:
 				mk::key_name( ( int )*o.value, text, size );
 				break;
+			case GTM_TEXT:
+				snprintf( text, size, "%s", typed( o ) );
+				for ( char* c = text; *c && o.low == 1; ++c )
+				{
+					*c = '*';
+				}
+				break;
 		}
 	}
 
@@ -219,10 +278,20 @@ namespace
 		page&          p     = pages[current];
 		const uint32_t white = 0xffe6e6dc, dim = 0xffa0a096, green = 0xff8fae4a, red = 0xffe0664f;
 		const float    s = ( float )h / 1080, size = 20 * s, pad = 14 * s;
+		int            rows[most_rows], count = filled( p, rows ), line = 0;
+		if ( !*p.options[p.row].label )
+		{
+			typing = binding = false; // the mod took the selected row away
+			move( p, 1 );
+		}
+		while ( line < count - 1 && rows[line] != p.row )
+		{
+			++line;
+		}
 		box.row      = 28 * s;
 		box.width    = 620 * s;
-		box.shown    = std::min( p.count, 26 );
-		p.first      = std::max( { std::min( p.first, p.row ), p.row - box.shown + 1, 0 } );
+		box.shown    = std::min( count, 26 );
+		p.first      = std::max( { std::min( { p.first, line, count - box.shown } ), line - box.shown + 1, 0 } );
 		float height = box.row * ( ( float )box.shown + 2.6f );
 		box.x        = ( ( float )w - box.width ) / 2;
 		box.tabs     = ( ( float )h - height ) / 2;
@@ -244,10 +313,11 @@ namespace
 			x += wide;
 			box.tab[i + 1] = x;
 		}
-		for ( int i = p.first; i < p.first + box.shown; ++i )
+		for ( int at = p.first; at < p.first + box.shown; ++at )
 		{
+			int               i = rows[at];
 			const gtm_option& o = p.options[i];
-			float             y = box.y + box.row * ( float )( i - p.first );
+			float             y = box.y + box.row * ( float )( at - p.first );
 			if ( o.kind == GTM_HEADING )
 			{
 				mk::draw_string( box.x + pad, y + box.row * 0.15f, size, green, o.label );
@@ -257,9 +327,14 @@ namespace
 			{
 				mk::draw_rect( box.x, y, box.width, box.row, 0xff3a4030 );
 			}
-			char     text[64];
+			char     text[96];
 			uint32_t colour = white;
-			value_text( o, text, sizeof text );
+			value_text( o, text, sizeof text - 1 );
+			if ( typing && i == p.row )
+			{
+				strcat( text, "_" );
+				colour = green;
+			}
 			if ( binding && i == p.row )
 			{
 				strcpy( text, "press a key" );
@@ -276,7 +351,8 @@ namespace
 			mk::draw_string( box.x + pad, y + box.row * 0.15f, size, white, o.label );
 			mk::draw_string( box.x + box.width - pad - mk::text_width( size, text ), y + box.row * 0.15f, size, colour, text );
 		}
-		const char* hint = binding ? "Esc: keep the old key   Delete: no key" : "Arrows: choose and change   Enter: set   Tab: next page   Esc: close";
+		const char* hint = typing ? "Type the text   Enter: done" : binding ? "Esc: keep the old key   Delete: no key"
+		                                                                    : "Arrows: choose and change   Enter: set   Tab: next page   Esc: close";
 		mk::draw_string( box.x + pad, box.tabs + height - box.row * 0.9f, size * 0.85f, dim, hint );
 	}
 } // namespace
@@ -301,6 +377,19 @@ bool mk::menu_key( int vk, bool down, bool first )
 	page& p = pages[current];
 	if ( !down )
 	{
+		return true;
+	}
+	if ( typing )
+	{
+		if ( vk == VK_RETURN || vk == VK_ESCAPE || vk == VK_TAB || vk == VK_LBUTTON )
+		{
+			typing = !first;
+			first ? changed( p, p.row ) : ( void )0;
+		}
+		else
+		{
+			type( p, vk );
+		}
 		return true;
 	}
 	if ( binding )
@@ -348,7 +437,7 @@ bool mk::menu_key( int vk, bool down, bool first )
 int mk::menu_add( const char* title, gtm_option* options, int count, gtm_option_fn fn, void* user )
 {
 	int mod = mod_calling( __builtin_return_address( 0 ) );
-	if ( page_count == max_mods || !title || !options || count < 1 )
+	if ( page_count == max_mods || !title || !options || count < 1 || count > most_rows )
 	{
 		return -1;
 	}
@@ -366,7 +455,16 @@ int mk::menu_add( const char* title, gtm_option* options, int count, gtm_option_
 	for ( int i = 0; i < count; ++i )
 	{
 		gtm_option& o = options[i];
-		if ( ( o.kind != GTM_HEADING && o.kind != GTM_ACTION && !o.value ) || ( o.kind == GTM_CHOICE && !choices( o ) ) || ( o.kind == GTM_NUMBER && o.step <= 0 ) )
+		if ( o.kind == GTM_TEXT && o.choices && o.high > 1 )
+		{
+			char saved[256];
+			if ( o.key && GetPrivateProfileStringA( o.section, o.key, "", saved, sizeof saved, p.file ) )
+			{
+				snprintf( typed( o ), ( size_t )o.high, "%s", saved );
+			}
+			continue;
+		}
+		if ( !o.label || ( o.kind != GTM_HEADING && o.kind != GTM_ACTION && !o.value ) || ( o.kind == GTM_CHOICE && !choices( o ) ) || ( o.kind == GTM_NUMBER && o.step <= 0 ) )
 		{
 			return -1;
 		}
@@ -416,7 +514,7 @@ void mk::menu_show( const char* title )
 	}
 	open    = page_count && ( !open || wanted != current );
 	current = wanted;
-	binding = false;
+	binding = typing = false;
 }
 
 void mk::menu_init()

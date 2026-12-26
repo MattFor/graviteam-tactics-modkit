@@ -149,6 +149,18 @@ his gait. The loader hooks each call to it.
 message box, and the save before it leaves. `i_mapeff:mapeff` tells whether the map covers the screen. `in_battle`
 reads both. The game opens and closes the map by the height of the camera, unless a mod holds the camera.
 
+## Orders, time and the end of a battle
+
+- `i_formation:formation`, vtable `+0x80`, takes every order: of the player, of the computer's commander, of the units
+  themselves. It gets the place, the direction, the type (0 to 37) and the list of units.
+- In the deployment the interface does not give orders. `i_aiplacer:aiplacer`, vtable `+0x18`, puts one squad into a cell.
+- `i_ctrltimer:ctrltimer`, vtable `+0x28`, stops and starts the time.
+- `i_trigman:trigman` counts down to the end at `+0x2a8` (seconds, -1 without an end in sight) and sets the byte `+0xf51`
+  when the battle is over.
+
+Two PCs that run the same battle with the same orders stay nearly the same, not exactly: the first difference comes
+within seconds.
+
 ## Drawing
 
 `i_simplefont:simplefont` draws text and `i_lines2d:lines2d` draws lines, both in screen pixels. They work only while

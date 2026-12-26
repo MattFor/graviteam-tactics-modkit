@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstring>
 #include <iterator>
+#include <vector>
 
 namespace
 {
@@ -81,8 +82,23 @@ namespace
 	void ( *human_hit )( void*, void*, int, void*, int );
 	void ( *human_wave )( void*, float*, float, uint64_t );
 
+	int state; // GTM_SESSION and the others
+
+	bool may_cheat()
+	{
+		return !( state & GTM_SESSION ) || ( state & GTM_CHEATS && !( state & GTM_GUEST ) );
+	}
+
 	bool is_safe( void* unit )
 	{
+		if ( state & GTM_GUEST )
+		{
+			return true;
+		}
+		if ( !may_cheat() )
+		{
+			return false;
+		}
 		if ( all_safe && mk::unit_is_players( unit ) )
 		{
 			return true;
@@ -231,6 +247,30 @@ namespace
 			}
 		} );
 		at<uint8_t>( v, build::techn_lost_wheel ) = 0;
+	}
+
+	// Calls fn( value, most ) for each number that damage changes, always in the same order.
+	template <typename F>
+	void each_damage( void* v, F fn )
+	{
+		auto flag  = [&]( void* base, uintptr_t offset ) { uint8_t& b = at<uint8_t>( base, offset ); float x = b; fn( x, 255.0f ); b = ( uint8_t )x; };
+		auto count = [&]( void* base, uintptr_t offset ) { uint32_t& n = at<uint32_t>( base, offset ); float x = ( float )n; fn( x, 255.0f ); n = ( uint32_t )x; };
+		each_part( v, [&]( char* part ) {
+			fn( at<float>( part, build::part_level ), 1.0f );
+			flag( part, build::part_broken );
+		} );
+		fn( at<float>( v, build::techn_engine_damage ), 2.0f );
+		for ( uintptr_t i = 0; i < 3; ++i )
+		{
+			flag( v, build::techn_engine_broken + i );
+		}
+		each( v, build::techn_heads, build::head_size, [&]( char* head ) {
+			count( head, build::head_recoil );
+			flag( head, build::head_broken );
+		} );
+		each( v, build::techn_weapons, build::techn_weapon_size, [&]( char* weapon ) { flag( weapon, build::weapon_broken ); } );
+		flag( v, build::techn_has_radio );
+		flag( v, build::techn_given_up );
 	}
 
 	const char* game_text( const char* key, uint32_t index )
@@ -384,10 +424,108 @@ void mk::unit_protect( void* unit, int on )
 	}
 }
 
+int mk::session_mod = -1;
+
+int mk::session( int flags )
+{
+	if ( flags >= 0 )
+	{
+		state       = flags;
+		session_mod = mod_calling( __builtin_return_address( 0 ) );
+		guards();
+	}
+	return state;
+}
+
+int mk::unit_damage_get( void* unit, uint8_t* out, int size )
+{
+	if ( size > 0 && is_human( unit ) )
+	{
+		out[0] = ( uint8_t )( std::clamp( at<float>( unit, build::human_health ), 0.0f, 1.0f ) * 255 );
+		return 1;
+	}
+	int used = 0;
+	if ( !is_vehicle( unit ) )
+	{
+		return -1;
+	}
+	auto put = [&]( float value, float most ) {
+		if ( used < size )
+		{
+			out[used] = ( uint8_t )( std::clamp( value / most, 0.0f, 1.0f ) * 255 + 0.5f );
+		}
+		++used;
+	};
+	each_damage( unit, put );
+	each( unit, build::techn_wheels, build::wheel_size, [&]( char* wheel ) { put( at<float>( wheel, build::wheel_damage ), 1 ); } );
+	each( unit, build::techn_tracks, build::track_size, [&]( char* track ) { put( at<uint8_t>( track, build::track_off ), 255 ); } );
+	put( ( float )( at<uint32_t>( unit, build::techn_fire_groups ) & 0xff ), 255 );
+	return used <= size ? used : -1;
+}
+
+int mk::unit_damage_set( void* unit, const uint8_t* from, int size )
+{
+	physic = ( char* )module( "adv_physic" );
+	if ( !physic || size < 1 )
+	{
+		return -1;
+	}
+	if ( is_human( unit ) )
+	{
+		// the engine lets a man without health die in his next step
+		float& health = at<float>( unit, build::human_health );
+		health        = health > 0 && size == 1 ? ( float )*from / 255 : health;
+		return size == 1 ? 0 : -1;
+	}
+	std::vector<uint8_t> now( ( size_t )size );
+	if ( unit_damage_get( unit, now.data(), size ) != size )
+	{
+		return -1; // another number of parts: not the same vehicle
+	}
+	if ( !memcmp( now.data(), from, now.size() ) )
+	{
+		return 0;
+	}
+	int  at_byte = 0;
+	bool whole   = true;
+	auto next    = [&]() { return ( float )from[at_byte++] / 255; };
+	each_damage( unit, [&]( float& value, float most ) { value = next() * most; } );
+	each( unit, build::techn_wheels, build::wheel_size, [&]( char* wheel ) {
+		float  damage = next();
+		float& mine   = at<float>( wheel, build::wheel_damage );
+		whole &= damage == 0;
+		if ( damage > mine + 0.005f )
+		{
+			at<float>( wheel, build::wheel_spring ) *= ( 1 + 2 * mine ) / ( 1 + 2 * damage );
+			at<uint8_t>( wheel, build::wheel_off ) = damage >= 1;
+			mine                                   = damage;
+		}
+	} );
+	each( unit, build::techn_tracks, build::track_size, [&]( char* track ) {
+		bool off = next() > 0;
+		whole &= !off;
+		at<uint8_t>( track, build::track_off ) = off || at<uint8_t>( track, build::track_off );
+	} );
+	if ( whole )
+	{
+		repair_wheels( unit );
+	}
+	uint32_t fire = from[at_byte];
+	if ( fire )
+	{
+		at<uint32_t>( unit, build::techn_fire_groups ) |= fire;
+	}
+	else
+	{
+		put_out( unit );
+	}
+	return 0;
+}
+
 int mk::unit_refill( void* unit )
 {
 	bool vehicle = is_vehicle( unit );
-	if ( !vehicle && !is_human( unit ) )
+	if ( !may_cheat() || ( !vehicle && !is_human( unit ) ) )
 	{
 		return -1;
 	}
@@ -416,7 +554,7 @@ int mk::unit_repair( void* unit )
 {
 	physic = ( char* )module( "adv_physic" );
 	gtm_soldier_state man;
-	if ( !physic || !unit )
+	if ( !may_cheat() || !physic || !unit )
 	{
 		return -1;
 	}
@@ -470,7 +608,7 @@ int mk::unit_repair( void* unit )
 
 int mk::vehicle_reload( void* v )
 {
-	if ( !is_vehicle( v ) )
+	if ( !may_cheat() || !is_vehicle( v ) )
 	{
 		return -1;
 	}

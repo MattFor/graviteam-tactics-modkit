@@ -1,5 +1,18 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- Options menu: rows for text, with stars for a password, and rows that a mod can hide.
+- Mods can draw many boxes in one call. The minimap needs a sixth of the time.
+- Functions for a multiplayer mod: what each player steers, the damage of a unit as data, and whether a battle has more than one player.
+
+### Changed
+
+- The mod API has version 4. Mods for older versions still load.
+- In a multiplayer battle, mods cannot protect, repair or refill units unless the host allows cheats.
+
 ## [1.2.0] - 12:48 CET 26-12-2026
 
 ### Added
