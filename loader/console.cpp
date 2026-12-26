@@ -49,6 +49,7 @@ namespace
 		const char*    help;
 		gtm_command_fn fn;
 		void*          user;
+		int            mod;
 	};
 
 	command   commands[96];
@@ -489,6 +490,63 @@ namespace
 		}
 	}
 
+	// damage VEHICLE: its parts that a hit can break, its fuel and its ammunition
+	void cmd_damage( const char* args, char* reply, size_t size, void* )
+	{
+		static const char* const names[GTM_PARTS] = { "engine", "transmission", "left track", "right track", "wheels", "barrel", "gun drive", "turret drive", "optics", "radio", "fuel tanks", "ammunition", "battery", "autoloader", "fire" };
+		writer                   w{ reply, size };
+		void*                    vehicle = mk::find( "i_techn", args );
+		float                    level[GTM_PARTS];
+		if ( mk::vehicle_damage( vehicle, level, GTM_PARTS ) )
+		{
+			w( "error: no vehicle %s", args );
+			return;
+		}
+		for ( int i = 0; i < GTM_PARTS; ++i )
+		{
+			if ( level[i] >= 0 )
+			{
+				w( "%s %.2f\n", names[i], ( double )level[i] );
+			}
+		}
+		w( "fuel %.2f\n", ( double )mk::vehicle_fuel( vehicle ) );
+		gtm_shell      shell;
+		gtm_shell_info info;
+		for ( int i = 0; !mk::vehicle_shell( vehicle, i, &shell ) && !mk::vehicle_shell_info( vehicle, i, &info ); ++i )
+		{
+			w( "shell %d %s: %s | %s | %s, %d rounds\n", i, shell.name, info.name, info.short_name, info.kind, shell.rounds );
+		}
+	}
+
+	// sight VEHICLE: what each place sees through, where its gun points and where its shell goes
+	void cmd_sight( const char* args, char* reply, size_t size, void* )
+	{
+		writer    w{ reply, size };
+		void*     vehicle = mk::find( "i_techn", args );
+		gtm_place place;
+		gtm_sight sight;
+		if ( !vehicle )
+		{
+			w( "error: no vehicle %s", args );
+			return;
+		}
+		for ( int i = 0; !mk::vehicle_place( vehicle, i, &place ); ++i )
+		{
+			if ( !mk::vehicle_sight( vehicle, i, &sight ) )
+			{
+				w( "%d %s sight %s optical %d fov %.3f zoom %.2f eye %.2f %.2f %.2f forward %.4f %.4f %.4f hatch %.2f %.2f %.2f\n", i, place.name, sight.name, sight.optical, ( double )sight.fov, ( double )sight.zoom, ( double )sight.eye[0], ( double )sight.eye[1], ( double )sight.eye[2], ( double )sight.forward[0], ( double )sight.forward[1], ( double )sight.forward[2], ( double )sight.hatch[0], ( double )sight.hatch[1], ( double )sight.hatch[2] );
+			}
+		}
+		float point[3], spread;
+		void* unit;
+		float time = mk::shell_path( vehicle, 1000, point );
+		w( "after 1000 m: %.2f %.2f %.2f, %.3f s\n", ( double )point[0], ( double )point[1], ( double )point[2], ( double )time );
+		if ( mk::shell_hit( vehicle, point, &unit, &spread ) )
+		{
+			w( "hits %.2f %.2f %.2f, %s, spread %.2f m\n", ( double )point[0], ( double )point[1], ( double )point[2], unit ? mk::unit_name( unit ) : "no unit", ( double )spread );
+		}
+	}
+
 	void cmd_messages( const char* args, char* reply, size_t size, void* )
 	{
 		writer    w{ reply, size };
@@ -617,7 +675,15 @@ namespace
 		else
 		{
 			mk::log( "[%s] > %s %s", id, name, line );
-			commands[i].fn( line, answer, sizeof answer, commands[i].user );
+			struct arguments
+			{
+				const command& c;
+				const char*    line;
+			} a{ commands[i], line };
+			// a wrong address in a command of the console is an answer, not the end of the game
+			mk::guarded( a.c.mod, []( void* p ) {
+				auto a = ( arguments* )p;
+				a->c.fn( a->line, answer, sizeof answer, a->c.user ); }, &a, a.c.mod ? nullptr : answer, sizeof answer );
 		}
 		for ( char* row = strtok( answer, "\n" ); row; row = strtok( nullptr, "\n" ) )
 		{
@@ -629,11 +695,11 @@ namespace
 
 int mk::add_command( const char* name, const char* help, gtm_command_fn fn, void* user )
 {
-	if ( command_count == ( int )( sizeof commands / sizeof *commands ) )
+	if ( command_count == ( int )( sizeof commands / sizeof *commands ) || !name || !help || !fn )
 	{
 		return -1;
 	}
-	commands[command_count++] = { name, help, fn, user };
+	commands[command_count++] = { name, help, fn, user, mod_calling( __builtin_return_address( 0 ) ) };
 	return 0;
 }
 
@@ -647,6 +713,8 @@ void mk::console_init()
 	add_command( "callf", "ADDRESS [ARG...]: the same, print the float result", cmd_call, ( void* )1 );
 	add_command( "objects", "[TEXT]: engine objects whose name holds TEXT", cmd_objects, nullptr );
 	add_command( "crew", "VEHICLE: the places of its crew and their weapons", cmd_crew, nullptr );
+	add_command( "damage", "VEHICLE: how damaged its parts are, its fuel and its ammunition", cmd_damage, nullptr );
+	add_command( "sight", "VEHICLE: the sights of its crew and where its shell goes", cmd_sight, nullptr );
 	add_command( "messages", "OBJECT: message handlers of an object", cmd_messages, nullptr );
 	add_command( "links", "OBJECT: objects it links to, with the offset of each pointer", cmd_links, nullptr );
 	add_command( "control", "NAME [down|up]: trigger a control of the key binding table, such as do_pause", cmd_control, nullptr );

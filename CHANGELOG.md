@@ -1,5 +1,32 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- Options menu: `Insert` opens one menu in the game with a page for each mod. It changes keys and values and saves them.
+- Mods can show the damage, the fuel and the crew of a vehicle, and the name and the kind of each shell type.
+- Mods can look through the sights of a vehicle and the eyes of a soldier, and know where a shell will hit.
+- Mods can see what the player's side has spotted, the battle area and the height of the ground.
+- Mods can protect, repair and refill units, and load weapons at once.
+- Mods can draw filled boxes and text of any size.
+- The console commands `damage` and `sight`.
+
+### Changed
+
+- The mod API has version 3. Mods for version 2 still load.
+- The aim point is the exact surface of a unit, a building or a tree. It was a ball around a unit.
+- A camera that a mod sets stays where the mod puts it, also inside a vehicle. The game moved it up to 3 m away.
+
+### Fixed
+
+- A mod that crashes is switched off, and the game goes on. The game closed before.
+- A console call that crashes prints an error. The game closed before.
+- A soldier that a mod controls always sprints when he runs. He often only jogged.
+- A soldier starts to move sooner after a shot.
+- Two mods can use the same key and the mouse at the same time.
+- A key that was held while a mod took it over does not stay pressed in the game.
+
 ## [1.1.0] - 07:16 CET 22-12-2026
 
 ### Added

@@ -63,6 +63,27 @@ namespace
 		mk::soldier_dismount,
 		mk::vehicle_kind,
 		mk::unit_at,
+		mk::units,
+		mk::menu_add,
+		mk::menu_show,
+		mk::key_name,
+		mk::draw_rect,
+		mk::draw_string,
+		mk::text_width,
+		mk::vehicle_shell_info,
+		mk::vehicle_damage,
+		mk::vehicle_fuel,
+		mk::vehicle_sight,
+		mk::shell_path,
+		mk::shell_hit,
+		mk::unit_spotted,
+		mk::battle_area,
+		mk::ground_height,
+		mk::soldier_eye,
+		mk::unit_protect,
+		mk::unit_refill,
+		mk::unit_repair,
+		mk::vehicle_reload,
 	};
 
 	void load_mods()
@@ -87,7 +108,22 @@ namespace
 				mk::log( "mod %s: %s", entry.cFileName, mod ? "no gtm_mod_init export" : "cannot load" );
 				continue;
 			}
-			mk::log( "mod %s: %s", entry.cFileName, init( &api ) ? "refused to start" : "loaded" );
+			int index = mk::mod_add( mod, entry.cFileName );
+			if ( index < 0 )
+			{
+				mk::log( "mod %s: too many mods", entry.cFileName );
+				continue;
+			}
+			struct arguments
+			{
+				decltype( init ) init;
+				int              result;
+			} a{ init, 1 };
+			bool ran = mk::guarded( index, []( void* p ) {
+				auto a    = ( arguments* )p;
+				a->result = a->init( &api ); }, &a );
+			mk::log( "mod %s: %s", entry.cFileName, !ran ? "crashed at its start" : a.result ? "refused to start"
+			                                                                                 : "loaded" );
 		} while ( FindNextFileA( search, &entry ) );
 		FindClose( search );
 	}
@@ -107,6 +143,7 @@ namespace
 			mk::console_init();
 			mk::input_init();
 			load_mods();
+			mk::menu_init(); // last: the menu lies over what the mods draw
 		}
 		ULONGLONG now = GetTickCount64();
 		if ( now < next )
@@ -245,6 +282,7 @@ BOOL WINAPI DllMain( HINSTANCE instance, DWORD reason, void* )
 	if ( reason == DLL_PROCESS_ATTACH )
 	{
 		self = instance;
+		mk::guard_init( instance );
 		DisableThreadLibraryCalls( instance );
 		// no work under the loader lock: the thread starts after it is released
 		CloseHandle( CreateThread( nullptr, 0, init_thread, nullptr, 0, nullptr ) );

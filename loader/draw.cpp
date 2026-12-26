@@ -17,15 +17,70 @@ namespace
 	}
 } // namespace
 
+static int last_width, last_height;
+
 void mk::draw_size( int* width, int* height )
 {
 	void*  font = find( "i_simplefont", "simplefont" );
 	float* m    = font ? matrix( font ) : nullptr;
 	*width      = m && m[0] > 0 ? ( int )( 2.0f / m[0] + 0.5f ) : 0;
 	*height     = m && m[5] < 0 ? ( int )( -2.0f / m[5] + 0.5f ) : 0;
+	last_width  = *width;
+	last_height = *height;
+}
+
+// The size of the last frame, for code that runs outside of one.
+void mk::draw_size_last( int* width, int* height )
+{
+	*width  = last_width;
+	*height = last_height;
+}
+
+void mk::draw_rect( float x, float y, float width, float height, uint32_t argb )
+{
+	void* font  = find( "i_simplefont", "simplefont" );
+	void* lines = find( "i_lines2d", "lines2d" );
+	if ( !font || !lines )
+	{
+		return;
+	}
+	float points[4][4] = { { x, y }, { x + width, y }, { x + width, y + height }, { x, y + height } };
+	slot<void ( * )( void*, float* )>( lines, build::lines_vt_matrix )( lines, matrix( font ) );
+	slot<void ( * )( void*, uint32_t, uint32_t, float )>( lines, build::lines_vt_begin )( lines, 0, 0, 1.0f ); // no outline
+	slot<void ( * )( void*, uint32_t )>( lines, build::lines_vt_fill )( lines, argb );
+	slot<void ( * )( void*, float ( * )[4], uint32_t )>( lines, build::lines_vt_shape )( lines, points, 4 );
+	slot<void ( * )( void*, uint32_t )>( lines, build::lines_vt_end )( lines, 0 );
 }
 
 void mk::draw_text( int x, int y, uint32_t argb, const char* text )
+{
+	draw_string( ( float )x, ( float )y, 0, argb, text );
+}
+
+// Selects the face whose letters are nearest to size and returns the scale that makes up the rest.
+static float face( void* font, float size )
+{
+	const char* name   = size <= 0 ? build::font_face : size < 17 ? "micro"
+	                                                              : "regular";
+	float       height = size < 17 ? 15.0f : 25.0f;
+	uint32_t    index  = slot<uint32_t ( * )( void*, const char* )>( font, build::font_vt_face )( font, name );
+	slot<void ( * )( void*, uint32_t )>( font, build::font_vt_select )( font, index );
+	return size <= 0 ? 1 : size / height;
+}
+
+float mk::text_width( float size, const char* text )
+{
+	void* font = find( "i_simplefont", "simplefont" );
+	if ( !font || !text || !*text )
+	{
+		return 0;
+	}
+	int extent[4] = {};
+	slot<void ( * )( void*, int*, const char*, float, float, uint32_t, uint8_t )>( font, build::font_vt_measure )( font, extent, text, face( font, size ), 1.0f, ~0u, 1 );
+	return ( float )extent[2];
+}
+
+void mk::draw_string( float x, float y, float size, uint32_t argb, const char* text )
 {
 	void* font = find( "i_simplefont", "simplefont" );
 	if ( !font || !text || !*text )
@@ -34,9 +89,8 @@ void mk::draw_text( int x, int y, uint32_t argb, const char* text )
 	}
 	slot<void ( * )( void*, uint32_t, int )>( font, build::font_vt_color )( font, argb, 0 );
 	slot<void ( * )( void*, uint32_t )>( font, build::font_vt_align )( font, 0 );
-	uint32_t face = slot<uint32_t ( * )( void*, const char* )>( font, build::font_vt_face )( font, build::font_face );
-	slot<void ( * )( void*, uint32_t )>( font, build::font_vt_select )( font, face );
-	slot<void ( * )( void*, int, int, const char*, float, uint8_t, float, char )>( font, build::font_vt_text )( font, x, y, text, 0, 1, 1.0f, 0 );
+	float scale = face( font, size );
+	slot<void ( * )( void*, int, int, const char*, float, uint8_t, float, char )>( font, build::font_vt_text )( font, ( int )x, ( int )y, text, scale, 1, 1.0f, 0 );
 	slot<void ( * )( void* )>( font, build::font_vt_flush )( font );
 }
 

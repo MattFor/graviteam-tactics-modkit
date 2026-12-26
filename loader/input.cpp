@@ -3,15 +3,19 @@
 #include "build.h"
 #include "modkit.h"
 
+#include <cstdio>
 #include <cstring>
 
 namespace
 {
-	bool held[256];     // as the engine reports them
-	bool captured[256]; // hidden from the game
-	bool dropped[256];  // the press was hidden, so the release must be too
-	bool pressed[256];  // went down since key_pressed asked last
-	int  mouse_x, mouse_y;
+	// a mod is one bit in a mask, so two mods can read and hide the same key
+	static_assert( mk::max_mods <= 32 );
+	bool     held[256];     // as the engine reports them
+	uint32_t captured[256]; // the mods that hide it from the game
+	bool     dropped[256];  // the press was hidden, so the release must be too
+	uint32_t pressed[256];  // the mods that have not asked since it went down
+	int      mouse_x, mouse_y;
+	int      seen_x[mk::max_mods], seen_y[mk::max_mods]; // where the mouse was when a mod asked last
 
 	// Raw mouse movement, from the window messages i_input gets. It does not stop at the screen edge.
 	void raw_mouse( void*, void* message, void* )
@@ -41,11 +45,18 @@ namespace
 			bool                 drop   = false;
 			if ( record.code < 256 && record.device && ( !strcmp( record.device, "keyboard" ) || !strcmp( record.device, "mouse" ) ) )
 			{
-				bool down = !( record.flags & build::record_released );
-				pressed[record.code] |= down && !held[record.code]; // the keyboard repeats a key that is held
-				held[record.code]    = down;
-				drop                 = down ? captured[record.code] : dropped[record.code];
-				dropped[record.code] = down && drop;
+				bool down         = !( record.flags & build::record_released );
+				bool first        = down && !held[record.code]; // the keyboard repeats a key that is held
+				held[record.code] = down;
+				bool menu         = mk::menu_key( ( int )record.code, down, first );
+				if ( first )
+				{
+					// the repeats and the release go where the press went, or the key would stick in the game
+					dropped[record.code] = menu || captured[record.code];
+					pressed[record.code] |= menu ? 0 : ~0u;
+				}
+				drop = dropped[record.code];
+				dropped[record.code] &= down;
 			}
 			if ( !drop )
 			{
@@ -64,9 +75,11 @@ void mk::input_init()
 
 void mk::mouse_delta( int* dx, int* dy )
 {
-	*dx     = mouse_x;
-	*dy     = mouse_y;
-	mouse_x = mouse_y = 0;
+	int mod     = mod_calling( __builtin_return_address( 0 ) );
+	*dx         = mouse_x - seen_x[mod];
+	*dy         = mouse_y - seen_y[mod];
+	seen_x[mod] = mouse_x;
+	seen_y[mod] = mouse_y;
 }
 
 void mk::mouse_move( int dx, int dy )
@@ -82,19 +95,92 @@ int mk::key_down( int vk )
 
 int mk::key_pressed( int vk )
 {
-	bool was = vk >= 0 && vk < 256 && pressed[vk];
-	if ( was )
+	uint32_t bit = 1u << mod_calling( __builtin_return_address( 0 ) );
+	if ( vk < 0 || vk >= 256 || !( pressed[vk] & bit ) )
 	{
-		pressed[vk] = false;
+		return 0;
 	}
-	return was;
+	pressed[vk] &= ~bit;
+	return 1;
 }
 
 void mk::capture_key( int vk, int on )
 {
+	uint32_t bit = 1u << mod_calling( __builtin_return_address( 0 ) );
 	if ( vk >= 0 && vk < 256 )
 	{
-		captured[vk] = on != 0;
+		captured[vk] = on ? captured[vk] | bit : captured[vk] & ~bit;
+	}
+}
+
+// Gives back every key a mod hides.
+void mk::input_forget( int mod )
+{
+	for ( uint32_t& mask : captured )
+	{
+		mask &= ~( 1u << mod );
+	}
+}
+
+// The name on the player's own keyboard layout.
+void mk::key_name( int vk, char* out, size_t size )
+{
+	static constexpr struct
+	{
+		int         vk;
+		const char* name;
+	} names[] = {
+		{ 0, "none" },
+		{ VK_LBUTTON, "Left mouse button" },
+		{ VK_RBUTTON, "Right mouse button" },
+		{ VK_MBUTTON, "Middle mouse button" },
+		{ VK_XBUTTON1, "Mouse button 4" },
+		{ VK_XBUTTON2, "Mouse button 5" },
+		{ VK_SPACE, "Space" },
+		{ VK_SHIFT, "Shift" },
+		{ VK_CONTROL, "Ctrl" },
+		{ VK_MENU, "Alt" },
+		{ VK_RETURN, "Enter" },
+		{ VK_ESCAPE, "Esc" },
+		{ VK_TAB, "Tab" },
+		{ VK_BACK, "Backspace" },
+		{ VK_CAPITAL, "Caps Lock" },
+		{ VK_PAUSE, "Pause" },
+		{ VK_UP, "Up" },
+		{ VK_DOWN, "Down" },
+		{ VK_LEFT, "Left" },
+		{ VK_RIGHT, "Right" },
+		{ VK_INSERT, "Insert" },
+		{ VK_DELETE, "Delete" },
+		{ VK_HOME, "Home" },
+		{ VK_END, "End" },
+		{ VK_PRIOR, "Page Up" },
+		{ VK_NEXT, "Page Down" },
+	};
+	for ( auto& key : names )
+	{
+		if ( key.vk == vk )
+		{
+			snprintf( out, size, "%s", key.name );
+			return;
+		}
+	}
+	UINT character = MapVirtualKeyA( ( UINT )vk, MAPVK_VK_TO_CHAR ) & 0x7fff;
+	if ( vk >= VK_F1 && vk <= VK_F24 )
+	{
+		snprintf( out, size, "F%d", vk - VK_F1 + 1 );
+	}
+	else if ( vk >= VK_NUMPAD0 && vk <= VK_DIVIDE )
+	{
+		snprintf( out, size, "Num %c", "0123456789*+ -./"[vk - VK_NUMPAD0] );
+	}
+	else if ( character > ' ' && character < 127 )
+	{
+		snprintf( out, size, "%c", ( char )character );
+	}
+	else
+	{
+		snprintf( out, size, "key %d", vk );
 	}
 }
 

@@ -240,6 +240,139 @@ namespace build
 	inline constexpr uintptr_t weapon_pending    = 0x130; // u32 shots still to fire
 	inline constexpr uintptr_t weapon_target     = 0x148; // unit*, may be null
 
+	// i_techn: damage. A part of the model that a hit can break has a level; other fields say what no longer works
+	inline constexpr uintptr_t techn_parts_map        = 0x17b8; // tree of nodes: left, parent, right, then the fields below
+	inline constexpr uintptr_t parts_node_nil         = 0x19;   // u8: no node
+	inline constexpr uintptr_t parts_node_parts       = 0x28;   // part[]
+	inline constexpr uintptr_t parts_node_count       = 0x34;   // u32
+	inline constexpr uintptr_t part_size              = 0x78;
+	inline constexpr uintptr_t part_handler           = 0x50; // the function that takes its hits; it tells the kind of part
+	inline constexpr uintptr_t part_level             = 0x5c; // float 0 intact .. 1 broken
+	inline constexpr uintptr_t part_hit               = 0x60; // float, the hit of this step
+	inline constexpr uintptr_t part_index             = 0x64; // u32
+	inline constexpr uintptr_t part_broken            = 0x70; // u8
+	inline constexpr uintptr_t part_turret            = 0x6a790;
+	inline constexpr uintptr_t part_gun_mechanism     = 0x6a290;
+	inline constexpr uintptr_t part_battery           = 0x6aaa0;
+	inline constexpr uintptr_t part_ammo              = 0x6ab20;
+	inline constexpr uintptr_t part_engine            = 0x6bc40;
+	inline constexpr uintptr_t part_engine2           = 0x6cde0;
+	inline constexpr uintptr_t part_fuel              = 0x6adc0;
+	inline constexpr uintptr_t part_radio             = 0x6c230;
+	inline constexpr uintptr_t part_transmission      = 0x6c0a0;
+	inline constexpr uintptr_t part_weapon            = 0x6c6f0;
+	inline constexpr uintptr_t part_sight             = 0x6c5b0;
+	inline constexpr uintptr_t part_autoloader        = 0x6cd20;
+	inline constexpr uintptr_t techn_engine_damage    = 0x1adc;   // float, 2 is destroyed
+	inline constexpr uintptr_t techn_engine_broken    = 0x1b0c;   // u8, then the transmission and the gearbox
+	inline constexpr uintptr_t techn_battery          = 0x1aa8;   // float, 0 when it is hit
+	inline constexpr uintptr_t techn_fuel             = 0x19d8;   // double, then the size of the tanks
+	inline constexpr uintptr_t techn_fuel_holes       = 0x1af8;   // u32; +4 u8: the fuel burns
+	inline constexpr uintptr_t techn_fuel_out         = 0x1b09;   // u8
+	inline constexpr uintptr_t techn_autoloader       = 0x129c;   // float, its damage
+	inline constexpr uintptr_t techn_has_radio        = 0x3c6f;   // u8: a radio that works
+	inline constexpr uintptr_t techn_fire_control     = 0x3c6b;   // u8: it is broken
+	inline constexpr uintptr_t techn_lost_wheel       = 0x3c61;   // u8: it cannot move
+	inline constexpr uintptr_t techn_why_given_up     = 0x3a68;   // const char*
+	inline constexpr uintptr_t techn_burns            = 0x3c06;   // u8
+	inline constexpr uintptr_t techn_fire_time        = 0x185c;   // float s
+	inline constexpr uintptr_t techn_fire_groups      = 0x17cc;   // u32 mask of the parts that burn
+	inline constexpr uintptr_t techn_flames           = 0x17d8;   // flame[]; the count follows at +0xc
+	inline constexpr uintptr_t flame_size             = 0x14;     // +4 u32 its effect, ~0 for none; +0x10 u8
+	inline constexpr uintptr_t techn_fire_end         = 0x16a920; // adv_physic: void( techn ): stops the smoke and the other flames
+	inline constexpr uintptr_t effects                = 0x2014e8; // adv_physic: the effects object
+	inline constexpr uintptr_t effects_vt_stop        = 0x20;     // void( effects, u32 effect )
+	inline constexpr uintptr_t techn_wheels           = 0x18d8;   // wheel[]; the count follows at +0xc
+	inline constexpr uintptr_t wheel_size             = 0x2f0;
+	inline constexpr uintptr_t wheel_side             = 0x10;   // float m from the middle of the hull, positive right
+	inline constexpr uintptr_t wheel_track            = 0x130;  // the track it carries, or null
+	inline constexpr uintptr_t wheel_radius           = 0x17c;  // float m
+	inline constexpr uintptr_t wheel_spring           = 0x188;  // float, weaker with each hit
+	inline constexpr uintptr_t wheel_damage           = 0x27c;  // float 0..1
+	inline constexpr uintptr_t wheel_off              = 0x2de;  // u8
+	inline constexpr uintptr_t techn_tracks           = 0x18f0; // track[]; the count follows at +0xc
+	inline constexpr uintptr_t track_size             = 0x410;
+	inline constexpr uintptr_t track_off              = 0x1cd;        // u8
+	inline constexpr uintptr_t track_repair           = 0x190;        // float: the crew's work on it; it is on again at techn_track_work
+	inline constexpr uintptr_t track_wheels           = 0x350;        // { wheel*, u64 }[]
+	inline constexpr uintptr_t techn_track_work       = 0x1d00;       // float
+	inline constexpr uintptr_t head_speeds            = 0xb4;         // float[3] rad/s: now, with power, by hand
+	inline constexpr uintptr_t head_recoil            = 0x140;        // u32: 0 works, 1 damaged, 2 broken
+	inline constexpr uintptr_t head_broken            = 0x14b;        // u8: the turret does not turn
+	inline constexpr uintptr_t weapon_broken          = 0x1c7;        // u8
+	inline constexpr uintptr_t techn_hits             = 0x14d4;       // u32 count of the hits of this step, then at +0x20 of their effects
+	inline constexpr uintptr_t techn_take_hits        = 0x76c10;      // adv_physic: void( techn ): applies them
+	inline constexpr uintptr_t techn_take_hits_call[] = { 0x1354ad }; // adv_physic: "call take_hits( techn )"
+	inline constexpr uintptr_t unit_vt_blast          = 0x298;        // void( unit, int kind, source*, i64, sphere* ): near explosions, flames
+	inline constexpr uintptr_t techn_vt_wave          = 0x780;        // void( techn, source*, u32, float* point, float )
+	inline constexpr uintptr_t techn_vt_splinters     = 0xb30;        // void( techn, source*, u64, float* point, float, int, u32 )
+	inline constexpr uintptr_t human_vt_hit           = 0x290;        // void( human, hit*, int kind, source*, int )
+	inline constexpr uintptr_t human_vt_wave          = 0x8a0;        // void( human, float*, float, u64 ): the wave of an explosion
+	inline constexpr uintptr_t shell_stock            = 0x14;         // u32 rounds at the start of the battle
+
+	// sights. A sight handle is an index into the types of i_sightman
+	inline constexpr uintptr_t techn_sights       = 0x1ff0; // sight[]; the count follows at +0xc
+	inline constexpr uintptr_t sight_size         = 0x60;
+	inline constexpr uintptr_t sight_camera       = 0x10;   // u32 node, ~0 for none: its matrix looks through the sight
+	inline constexpr uintptr_t sight_type         = 0x28;   // u32 handle
+	inline constexpr uintptr_t place_sight        = 0xd4;   // u32 index of the sight he uses now
+	inline constexpr uintptr_t place_sight_group  = 0xdc;   // u32 index in techn_sight_groups
+	inline constexpr uintptr_t techn_sight_groups = 0x2008; // group[]; the count follows at +0xc
+	inline constexpr uintptr_t sight_group_size   = 0x48;
+	inline constexpr uintptr_t sight_group_first  = 0x08;  // u32 index in techn_sights, then the count
+	inline constexpr uintptr_t place_hatch_node   = 0x5c;  // u32
+	inline constexpr uintptr_t sightman_vt_type   = 0x28;  // type* ( sightman, u32 handle )
+	inline constexpr uintptr_t sight_type_name    = 0x58;  // char* "m38"
+	inline constexpr uintptr_t sight_type_fov     = 0x60;  // float rad, then the lowest and the highest magnification
+	inline constexpr uintptr_t weapon_fire_node   = 0x70;  // u32: the shell starts here when it is not ~0, else at weapon_node
+	inline constexpr uintptr_t shell_def_drag     = 0xec;  // float 1/s
+	inline constexpr uintptr_t shell_def_wind     = 0xfc;  // float: how much of the wind it takes
+	inline constexpr uintptr_t shell_def_spread   = 0xf4;  // float, sideways and then up
+	inline constexpr uintptr_t weapon_def_spread  = 0x110; // float factor on it
+	inline constexpr uintptr_t weatherman_wind    = 0x1c0; // i_weatherman, float[4]: direction and speed
+
+	// i_coldet: the engine's own ray test against the ground, the buildings and the models of the units
+	inline constexpr uintptr_t coldet_vt_ray = 0x28; // bool ray( coldet, float from_to[8], ray_result*, u32 flags, unit* skip, unit* skip )
+	struct alignas( 16 ) ray_result
+	{
+		float   point[4];
+		float   unknown0[8];
+		float   normal[4];
+		float   unknown1[4];
+		float   distance[4];
+		void*   body;
+		int32_t part;
+		int32_t type; // 1 the ground, 2 an object
+		float   unknown2[4];
+	};
+	static_assert( sizeof( ray_result ) == 0x80 );
+	inline constexpr uintptr_t body_unit = 0x98; // unit*, null for a building or a tree
+
+	// i_shellphys: the shells in the air
+	inline constexpr uintptr_t shellphys_shells = 0x450; // shell[]; the count follows at +0xc
+	inline constexpr uintptr_t flying_size      = 0x230;
+	inline constexpr uintptr_t flying_start     = 0x10;  // float[4], then the direction, the position and the velocity
+	inline constexpr uintptr_t flying_shooter   = 0x1a8; // unit*
+	inline constexpr uintptr_t flying_time      = 0x1d0; // float s
+
+	// i_visman: what the player's side knows of each unit
+	inline constexpr uintptr_t visman_records  = 0x168; // record[]; the count follows at +0xc
+	inline constexpr uintptr_t record_size     = 0x140;
+	inline constexpr uintptr_t record_marker   = 0x20; // float[4]: where the map shows a contact or the last known place
+	inline constexpr uintptr_t record_unit     = 0xf0;
+	inline constexpr uintptr_t record_enemy    = 0x11d; // u8
+	inline constexpr uintptr_t record_gone     = 0x120; // u8
+	inline constexpr uintptr_t record_level    = 0x123; // u8: 0 unknown, 1 a contact, 2 and 3 seen, 4 lost
+	inline constexpr uintptr_t record_seen     = 0x124; // u8: seen at least once
+	inline constexpr uintptr_t visman_show_all = 0x1cc; // u8: the option of the game that shows every enemy
+	inline constexpr uintptr_t visman_replay   = 0x1cf; // u8 in the statistics, and u8 in a replay
+	inline constexpr uintptr_t gamespec_area   = 0x130; // float[4] of the battle: least x and z, greatest x and z
+
+	// texts of the game: textman = objman->vt[objman_vt_texts]( objman )
+	inline constexpr uintptr_t objman_vt_texts = 0x110;
+	inline constexpr uintptr_t texts_vt_get    = 0x08;  // const char* get( texts, const char* key, u32 index, 0 )
+	inline constexpr uintptr_t shell_def_text  = 0x108; // char* key of its texts: 0 the full name, 1 the short name, 2 the kind
+
 	// i_human: a soldier. His think runs in every step while he is on foot and free.
 	inline constexpr uintptr_t human_think_calls[] = { 0x89d9b, 0x8c0ee, 0x90ad8 }; // adv_physic: each "call think( human, dt )" in the soldier steps
 	inline constexpr uintptr_t human_attack_call[] = { 0x92bbb };                   // adv_physic: "call attack( human, dt )", his weapons in one step, on the main thread
@@ -254,6 +387,9 @@ namespace build
 	inline constexpr uintptr_t human_vt_ready      = 0x618;    // bool ready( human ): he can work at his place
 	inline constexpr uintptr_t human_vt_mount      = 0x628;    // void( human, techn*, u32 place ): he walks to it and gets in
 	inline constexpr uintptr_t human_vtable        = 0x1bd6b0; // adv_physic
+	inline constexpr uintptr_t human_vt_link       = 0x740;    // i32 link( human, char* name ): the index of a point on his body, -1 without it
+	inline constexpr uintptr_t human_vt_link_place = 0x648;    // u8 ( human, u32 link, float matrix[16], u8 1, u8 1 ): in the space of human_matrix
+	inline constexpr uintptr_t human_matrix        = 0x8e0;    // float[16]
 	inline constexpr uintptr_t human_vt_leave      = 0x5d8;    // void( human, techn*, float delay, u8 at_exit, char force )
 	inline constexpr uintptr_t human_set_busy      = 0x86f30;  // adv_physic: void( human, float seconds, object* cause, const char* reason )
 	inline constexpr uintptr_t human_set_target    = 0x7d860;  // adv_physic: void( human, unit* ); null clears the fire target
@@ -309,17 +445,21 @@ namespace build
 	inline constexpr uintptr_t gamecam_target    = 0x408; // unit* the camera is attached to
 	inline constexpr uintptr_t gamecam_height    = 0x3dc; // float metres above the ground; the game sets the eye's y from it
 
-	inline constexpr uintptr_t gamecam_fov = 0x3d8; // float rad, the vertical field of view
+	inline constexpr uintptr_t gamecam_clear_call = 0x32c98; // basic_game, in the tick: "call clear( gamecam, float eye[4] )" moves the eye out of units and walls
+	inline constexpr uintptr_t gamecam_fov        = 0x3d8;   // float rad, the vertical field of view
 
 	// i_simplefont and i_lines2d: 2D drawing in screen pixels, inside a "render" message
 	inline constexpr uintptr_t font_vt_color   = 0x18;   // void color( font, u32 argb, 0 )
 	inline constexpr uintptr_t font_vt_text    = 0x20;   // void text( font, int x, int y, const char*, float scale, u8, float, char )
+	inline constexpr uintptr_t font_vt_measure = 0x28;   // void measure( font, int out[4], const char*, float scale, float, u32 length, u8 ): width at [2], height at [3]
 	inline constexpr uintptr_t font_vt_face    = 0x40;   // u32 face( font, const char* name )
 	inline constexpr uintptr_t font_vt_select  = 0x48;   // void select( font, u32 face )
 	inline constexpr uintptr_t font_vt_flush   = 0x60;   // void flush( font )
 	inline constexpr uintptr_t font_vt_matrix  = 0x78;   // float* matrix( font ): pixels to view, [0] = 2 / width, [5] = -2 / height
 	inline constexpr uintptr_t font_vt_align   = 0x98;   // void align( font, u32 )
 	inline constexpr char      font_face[]     = "head"; // the face of the battle clock
+	inline constexpr uintptr_t lines_vt_fill   = 0x40;   // void fill( lines, u32 argb ): the colour of polygons
+	inline constexpr uintptr_t lines_vt_shape  = 0x68;   // void shape( lines, float points[][4], u32 count ): a filled convex polygon
 	inline constexpr uintptr_t lines_vt_begin  = 0x18;   // void begin( lines, u32 kind, u32 argb, float width )
 	inline constexpr uintptr_t lines_vt_matrix = 0x78;   // void matrix( lines, float* )
 	inline constexpr uintptr_t lines_vt_end    = 0x98;   // void end( lines, 0 )

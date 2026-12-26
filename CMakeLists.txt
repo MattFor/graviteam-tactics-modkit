@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(graviteam-tactics-modkit VERSION 1.1.0 LANGUAGES CXX)
+project(graviteam-tactics-modkit VERSION 1.2.0 LANGUAGES CXX)
 
 if(NOT WIN32 OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8 OR MSVC)
 	message(FATAL_ERROR "Build with MinGW-w64 for 64-bit Windows: cmake --preset mingw")
@@ -13,7 +13,7 @@ add_compile_options(-Wall -Wextra -fno-exceptions -fno-rtti)
 # no runtime DLLs: a mod must load in a game folder that has none of them
 add_link_options(-static -Wl,--enable-stdcall-fixup)
 
-add_library(dinput8 SHARED loader/main.cpp loader/engine.cpp loader/console.cpp loader/input.cpp loader/game.cpp loader/draw.cpp loader/dinput8.def)
+add_library(dinput8 SHARED loader/main.cpp loader/engine.cpp loader/console.cpp loader/input.cpp loader/game.cpp loader/draw.cpp loader/guard.cpp loader/menu.cpp loader/sight.cpp loader/status.cpp loader/dinput8.def)
 target_include_directories(dinput8 PRIVATE include)
 target_compile_definitions(dinput8 PRIVATE GTM_VERSION="${PROJECT_VERSION}")
 

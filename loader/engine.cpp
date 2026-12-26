@@ -29,19 +29,39 @@ namespace
 		char*   message;
 		void*   object; // where the hook sits now
 		handler original;
-		struct
+		struct call
 		{
 			gtm_message_fn fn;
 			void*          user;
 			int            when;
-		} calls[8];
+			int            mod;
+		} calls[24];
 		int count;
 	};
 
-	hook  hooks[32];
+	hook  hooks[96];
 	int   hook_count;
 	void* manager;
 	int   state; // 0 not checked, 1 the build fits, -1 refused
+
+	void run( hook& h, int when, void* object, void* message )
+	{
+		struct arguments
+		{
+			const hook::call& call;
+			void *            object, *message;
+		};
+		for ( int c = 0; state > 0 && c < h.count; ++c )
+		{
+			if ( h.calls[c].when == when )
+			{
+				arguments a{ h.calls[c], object, message };
+				mk::guarded( h.calls[c].mod, []( void* p ) {
+					auto& a = *( arguments* )p;
+					a.call.fn( a.object, a.message, a.call.user ); }, &a );
+			}
+		}
+	}
 
 	void thunk( void* object, void* message )
 	{
@@ -53,21 +73,9 @@ namespace
 			{
 				continue;
 			}
-			for ( int c = 0; state > 0 && c < h.count; ++c )
-			{
-				if ( h.calls[c].when == GTM_BEFORE )
-				{
-					h.calls[c].fn( object, message, h.calls[c].user );
-				}
-			}
+			run( h, GTM_BEFORE, object, message );
 			h.original( object, message );
-			for ( int c = 0; state > 0 && c < h.count; ++c )
-			{
-				if ( h.calls[c].when == GTM_AFTER )
-				{
-					h.calls[c].fn( object, message, h.calls[c].user );
-				}
-			}
+			run( h, GTM_AFTER, object, message );
 			return;
 		}
 	}
@@ -177,7 +185,12 @@ void* mk::find( const char* cls, const char* inst )
 
 int mk::on_message( const char* cls, const char* inst, const char* message, int when, gtm_message_fn fn, void* user )
 {
-	hook* h = nullptr;
+	const int mod = mod_calling( __builtin_return_address( 0 ) );
+	hook*     h   = nullptr;
+	if ( !cls || !inst || !message || !fn )
+	{
+		return -1;
+	}
 	for ( int i = 0; i < hook_count; ++i )
 	{
 		if ( !strcmp( hooks[i].cls, cls ) && !strcmp( hooks[i].inst, inst ) && !strcmp( hooks[i].message, message ) )
@@ -189,6 +202,7 @@ int mk::on_message( const char* cls, const char* inst, const char* message, int 
 	{
 		if ( hook_count == ( int )std::size( hooks ) )
 		{
+			log( "no room for a hook of %s of %s:%s", message, cls, inst );
 			return -1;
 		}
 		h          = &hooks[hook_count];
@@ -199,9 +213,10 @@ int mk::on_message( const char* cls, const char* inst, const char* message, int 
 	}
 	if ( h->count == ( int )std::size( h->calls ) )
 	{
+		log( "no room for one more handler of %s of %s:%s", message, cls, inst );
 		return -1;
 	}
-	h->calls[h->count++] = { fn, user, when };
+	h->calls[h->count++] = { fn, user, when, mod };
 	return 0;
 }
 

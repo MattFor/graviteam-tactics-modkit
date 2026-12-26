@@ -6,7 +6,7 @@ set -eu
 root="$(dirname "$0")/.."
 gt="$root/tools/gtctl"
 game=$("$gt" path)
-trap '"$gt" stop; rm -f "$game/modkit/mods/example.dll"' EXIT
+trap '"$gt" stop; rm -f "$game/modkit/mods/example.dll" "$game/modkit/mods/crash.dll"' EXIT
 
 check() { if eval "$2"; then echo "ok   $1"; else
     echo "FAIL $1"
@@ -18,10 +18,31 @@ failed=0
 cmake --install "$root/build" --prefix "$game" >/dev/null
 mkdir -p "$game/modkit/mods"
 cp "$root/build/example.dll" "$game/modkit/mods/"
+x86_64-w64-mingw32-g++ -std=c++20 -shared -static -I "$root/include" -o "$game/modkit/mods/crash.dll" "$root/tests/crash.cpp"
 "$gt" run >/dev/null
 "$gt" wait --engine 'Load time [0-9.]+ seconds' -t 300 >/dev/null
 check "the loader loads the example mod" '"$gt" wait --all "mod example.dll: loaded" -t 60 >/dev/null'
 check "the console lists the vehicles" '[ "$("$gt" cmd objects i_techn | wc -l)" -gt 0 ]'
 check "it reads memory" '"$gt" cmd read u32 @i_gamespec:gamespec+260 1 | grep -Eq "^[0-9]+"'
 check "a command of the mod answers" '"$gt" cmd speed 2>&1 | grep -Eq "^[0-9.]+$|select a vehicle"'
+check "a mod that crashes is switched off" '"$gt" wait --all "crash.dll is switched off" -t 20 >/dev/null'
+check "a bad call is an error, not a crash" '"$gt" cmd call "[@i_techn:$("$gt" cmd objects i_techn: | head -1 | cut -d" " -f1 | cut -d: -f2)]" 2>&1 | grep -q "error: crash"'
+check "the game goes on" '"$gt" cmd speed 2>&1 | grep -Eq "^[0-9.]+$|select a vehicle"'
+
+# the options menu: open it with Insert, bind another key to it, and find that key in the settings file
+ini="$game/modkit/modkit.ini"
+rm -f "$ini"
+"$gt" cmd key 0x2d >/dev/null
+"$gt" cmd key 0x10 down >/dev/null # Shift+Tab: the last page is the modkit's own
+"$gt" cmd key 0x09 >/dev/null
+"$gt" cmd key 0x10 up >/dev/null
+"$gt" cmd key 0x0d >/dev/null
+"$gt" cmd key 0x77 >/dev/null
+sleep 1
+check "the menu binds a key and saves it" 'grep -q "^menu=119" "$ini"'
+"$gt" cmd key 0x0d >/dev/null
+"$gt" cmd key 0x2d >/dev/null
+sleep 1
+check "and binds it back" 'grep -q "^menu=45" "$ini"'
+"$gt" cmd key 0x1b >/dev/null
 exit $failed

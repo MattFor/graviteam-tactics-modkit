@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstring>
 #include <initializer_list>
+#include <iterator>
 
 namespace
 {
@@ -28,6 +29,9 @@ namespace
 
 	void*    taken; // the vehicle the player drives
 	char     taken_name[64];
+	int      taker;                // the mod that has the vehicle or the soldier
+	int      zoomer;               // the mod that set the field of view last
+	float    zoomed_fov, game_fov; // what it set, and what the game had before
 	uint32_t main_place( void* v );
 	struct
 	{
@@ -605,7 +609,7 @@ namespace
 			float direction[4] = { input.target[0] - muzzle[0], input.target[1] - muzzle[1], input.target[2] - muzzle[2], 0 };
 			float range        = sqrtf( direction[0] * direction[0] + direction[1] * direction[1] + direction[2] * direction[2] );
 			// the gun fires along its axis: aim above the point by what the shell falls on the way, as the crew AI does
-			fallen = fall( v, gun, direction, head );
+			fallen = input.aim == 2 ? 0 : fall( v, gun, direction, head );
 			direction[1] += fallen > 0 ? fallen : 0;
 			// a short hold: the crew takes the turret back when the mod stops sending input
 			ai_aim( v, use.place, direction, 0.25f, 0, 0, 1, 0 );
@@ -729,8 +733,9 @@ namespace
 
 	constexpr uint32_t pose_stay = 0x1, pose_lie = 0x2, pose_move = 0x4, pose_fast = 0x8, pose_still = 0x10, pose_dead = 0x100;
 	constexpr uint32_t pose_fire = 0x20 | 0x100000, pose_throw = 0x400;
-	constexpr uint32_t pose_panic = 0x40000;                                     // order() ends it: a soldier in panic can be taken
-	constexpr uint32_t pose_unfit = 0x200 | 0x800 | 0x1000 | 0x20000 | 0x200000; // swims, gives up, wounded, burns, stunned
+	constexpr uint32_t pose_under_fire = 0x40;
+	constexpr uint32_t pose_panic      = 0x40000;                                     // order() ends it: a soldier in panic can be taken
+	constexpr uint32_t pose_unfit      = 0x200 | 0x800 | 0x1000 | 0x20000 | 0x200000; // swims, gives up, wounded, burns, stunned
 
 	bool able( void* h )
 	{
@@ -812,6 +817,7 @@ namespace
 				goal[0] = ahead[0], goal[1] = position[1], goal[2] = ahead[1], goal[3] = position[3];
 			}
 			memcpy( &at<float>( h, build::human_goal ), goal, sizeof goal );
+			at<float>( h, build::human_fire_pose ) = 0; // he does not wait in the firing pose
 			( ( void ( * )( void*, float, void*, const char* ) )( physic + build::human_set_busy ) )( h, 0.5f, nullptr, "direct control" );
 			sent = true;
 		}
@@ -874,8 +880,9 @@ namespace
 		}
 		if ( sent )
 		{
-			// seen in the game: walk is stay + move, run is stay + fast, crawl is lie + move
-			bits = ( bits & ~( pose_move | pose_fast | pose_still ) ) | ( walk.run ? pose_fast : pose_move ) | ( walk.prone ? pose_move : 0 );
+			// walk is stay + move, crawl is lie + move. Stay + fast fits two animations: a jog of 3 m/s and, with
+			// "under fire", the sprint of 4.5 m/s. Without that bit the game takes either
+			bits = ( bits & ~( pose_move | pose_fast | pose_still | pose_under_fire ) ) | ( walk.run ? pose_fast | pose_under_fire : pose_move ) | ( walk.prone ? pose_move : 0 );
 		}
 	}
 
@@ -983,20 +990,36 @@ namespace
 	}
 } // namespace
 
-void* mk::unit_at( const char* cls, int index )
+int mk::units( const char* cls, void** out, int max )
 {
 	void*  manager = objman();
 	auto   objects = manager ? at<void**>( manager, build::objman_objects ) : nullptr;
 	size_t length  = strlen( cls );
+	int    found   = 0;
 	for ( uint32_t i = 0; objects && i < at<uint32_t>( manager, build::objman_object_count ); ++i )
 	{
-		const char* name = objects[i] && readable( objects[i], 0x100 ) ? &at<char>( objects[i], build::object_name ) : "";
-		if ( !strncmp( name, cls, length ) && name[length] == ':' && index-- == 0 )
+		const char* name = objects[i] ? &at<char>( objects[i], build::object_name ) : "";
+		if ( !strncmp( name, cls, length ) && name[length] == ':' && found++ < max )
 		{
-			return objects[i];
+			out[found - 1] = objects[i];
 		}
 	}
-	return nullptr;
+	return found;
+}
+
+void* mk::unit_at( const char* cls, int index )
+{
+	static void*     list[4096]; // a mod asks for one index after the other, so read the objects once for each round
+	static char      listed[32];
+	static int       count;
+	static ULONGLONG read; // the units of an older battle are gone
+	if ( index <= 0 || strcmp( listed, cls ) || GetTickCount64() - read > 100 )
+	{
+		read = GetTickCount64();
+		snprintf( listed, sizeof listed, "%s", cls );
+		count = units( cls, list, ( int )std::size( list ) );
+	}
+	return index >= 0 && index < count && index < ( int )std::size( list ) ? list[index] : nullptr;
 }
 
 void* mk::selected()
@@ -1040,7 +1063,7 @@ namespace
 int mk::in_battle()
 {
 	void* face = find( "i_intereff", "intereff" );
-	if ( !face || map_shown() )
+	if ( !face || map_shown() || menu_open() )
 	{
 		return 0;
 	}
@@ -1073,6 +1096,7 @@ int mk::vehicle_take( void* vehicle )
 	fallen = 0;
 	height = at<float>( vehicle, build::techn_flight_height );
 	taken  = vehicle;
+	taker  = mod_calling( __builtin_return_address( 0 ) );
 	snprintf( taken_name, sizeof taken_name, "%s", unit_name( vehicle ) );
 	normal_speed();
 	for ( uint32_t i = 0; char* seat = place_of( vehicle, i ); ++i )
@@ -1131,6 +1155,19 @@ void mk::vehicle_input( const gtm_vehicle_input* in )
 	input = *in;
 }
 
+bool mk::weapon_now( void* v, void** weapon, void** shell_def )
+{
+	if ( !is_vehicle( v ) )
+	{
+		return false;
+	}
+	*weapon        = v == taken ? weapon_of( v, use.place, use.weapon ) : weapon_of( v, main_place( v ), 0 );
+	uint32_t shell = *weapon ? shell_in_use( v, *weapon ) : ~0u;
+	shell          = *weapon && shell == ~0u ? shell_for( v, *weapon ) : shell;
+	*shell_def     = shell != ~0u ? at<void*>( shell_at( v, build::techn_shells, shell ), build::shell_def ) : nullptr;
+	return *weapon && *shell_def && at<void*>( *weapon, build::weapon_def );
+}
+
 int mk::vehicle_state( void* v, gtm_vehicle_state* out )
 {
 	if ( !is_vehicle( v ) )
@@ -1179,7 +1216,8 @@ int mk::vehicle_state( void* v, gtm_vehicle_state* out )
 		}
 		// the model knows better: a mount on a turret, a gun that is set at an angle
 		void*    nodes = physic ? at<void*>( physic, build::model_nodes ) : nullptr;
-		uint32_t node  = at<uint32_t>( gun, build::weapon_node );
+		uint32_t node  = at<uint32_t>( gun, build::weapon_fire_node );
+		node           = node != ~0u ? node : at<uint32_t>( gun, build::weapon_node );
 		if ( nodes && node != ~0u )
 		{
 			float* matrix = slot<float* ( * )( void*, uint32_t )>( nodes, build::nodes_vt_matrix )( nodes, node );
@@ -1282,6 +1320,7 @@ int mk::soldier_take( void* unit )
 	sent = held                          = false;
 	at<float>( unit, build::human_busy ) = -1; // a man who got out of a vehicle runs away from it for a while
 	soldier                              = unit;
+	taker                                = mod_calling( __builtin_return_address( 0 ) );
 	snprintf( soldier_name, sizeof soldier_name, "%s", unit_name( unit ) );
 	normal_speed();
 	return 0;
@@ -1290,6 +1329,19 @@ int mk::soldier_take( void* unit )
 void mk::soldier_release()
 {
 	soldier = nullptr; // his orders run out by themselves
+}
+
+void mk::units_forget( int mod )
+{
+	if ( zoomer == mod && game_fov > 0 )
+	{
+		camera_fov( game_fov );
+	}
+	if ( taker == mod )
+	{
+		vehicle_release();
+		soldier_release();
+	}
 }
 
 void* mk::soldier_taken()
@@ -1435,7 +1487,23 @@ namespace
 {
 	uint8_t ( *game_to_map )( void* );
 	ULONGLONG camera_time; // when a mod last set the camera
-	bool      leave_map;   // a mod set it while the map was open: go to the unit it shows
+	float     camera_eye[3];
+	bool      camera_set_now; // for the frame that comes
+	void ( *game_clear )( void*, float* );
+
+	// The game moves its camera out of a unit or a wall and smooths its height. A mod gets the place it asked for:
+	// a gunner looks from inside his tank.
+	void clear( void* cam, float* eye )
+	{
+		if ( camera_set_now )
+		{
+			memcpy( eye, camera_eye, sizeof camera_eye );
+			camera_set_now = false;
+			return;
+		}
+		game_clear( cam, eye );
+	}
+	bool leave_map; // a mod set it while the map was open: go to the unit it shows
 
 	// A mod's camera may fly high behind an aircraft: the game does not change to the map then.
 	uint8_t to_map( void* cam )
@@ -1466,6 +1534,13 @@ void mk::camera_set( const float position[3], float yaw, float pitch )
 	{
 		slot<void ( * )( void*, void*, int )>( cam, build::gamecam_vt_attach )( cam, nullptr, 0 );
 	}
+	if ( !game_clear )
+	{
+		char* library = ( char* )module( "basic_game" );
+		game_clear    = library ? ( void ( * )( void*, float* ) )hook_call( library + build::gamecam_clear_call, ( void* )clear ) : nullptr;
+	}
+	memcpy( camera_eye, position, sizeof camera_eye );
+	camera_set_now = true;
 	// the game keeps the eye a set height above the ground under it
 	void* land                              = find( "i_landbase", "landbase" );
 	float point[4]                          = { position[0], position[1], position[2], 1 };
@@ -1480,43 +1555,14 @@ void mk::camera_set( const float position[3], float yaw, float pitch )
 // Where a ray meets a unit or the ground, whichever is nearer. direction has length 1. Returns the unit, or null.
 void* mk::ray_hit( const float origin[3], const float direction[3], void* skip, float out[3] )
 {
-	ground_hit( origin, direction, out );
-	float reach = 0;
+	void* unit = nullptr;
+	float far_end[3];
 	for ( int i = 0; i < 3; ++i )
 	{
-		reach += ( out[i] - origin[i] ) * direction[i];
+		far_end[i] = origin[i] + direction[i] * 6000;
 	}
-	void* found   = nullptr;
-	void* manager = objman();
-	auto  objects = at<void**>( manager, build::objman_objects );
-	for ( uint32_t n = 0; n < at<uint32_t>( manager, build::objman_object_count ); ++n )
-	{
-		void*       unit  = objects[n];
-		const char* name  = unit ? &at<char>( unit, build::object_name ) : "";
-		bool        techn = !strncmp( name, "i_techn:", 8 );
-		if ( unit == skip || ( !techn && strncmp( name, "i_human:", 8 ) ) )
-		{
-			continue;
-		}
-		// ponytail: a unit is a ball here (1.8 m vehicle, 0.8 m soldier); use the engine's collision test when that is too coarse
-		float* position  = &at<float>( unit, build::unit_position );
-		float  centre[3] = { position[0] - origin[0], position[1] + ( techn ? 1.3f : 0.9f ) - origin[1], position[2] - origin[2] };
-		float  radius    = techn ? 1.8f : 0.8f;
-		float  along     = centre[0] * direction[0] + centre[1] * direction[1] + centre[2] * direction[2];
-		float  distance  = centre[0] * centre[0] + centre[1] * centre[1] + centre[2] * centre[2];
-		float  off       = distance - along * along;
-		// a ray that starts inside a ball, as one from a lying soldier beside his comrade, does not hit it
-		if ( along > 0 && along < reach && off < radius * radius && distance > radius * radius )
-		{
-			reach = along;
-			found = unit;
-		}
-	}
-	for ( int i = 0; found && i < 3; ++i )
-	{
-		out[i] = origin[i] + direction[i] * reach;
-	}
-	return found;
+	ray( origin, far_end, skip, out, &unit );
+	return unit;
 }
 
 // Sets the vertical field of view when radians is above zero. Returns the value it had.
@@ -1530,6 +1576,12 @@ float mk::camera_fov( float radians )
 	float before = at<float>( cam, build::gamecam_fov );
 	if ( radians > 0 )
 	{
+		if ( before != zoomed_fov )
+		{
+			game_fov = before;
+		}
+		zoomed_fov                           = radians;
+		zoomer                               = mod_calling( __builtin_return_address( 0 ) );
 		at<float>( cam, build::gamecam_fov ) = radians;
 	}
 	return before;

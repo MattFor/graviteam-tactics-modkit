@@ -70,24 +70,26 @@ it stops the game.
 
 ## Commands
 
-| Command                       | Effect                                                                                         |
-|-------------------------------|------------------------------------------------------------------------------------------------|
-| `help`                        | List all commands, with those that mods added                                                  |
-| `read TYPE ADDRESS [COUNT]`   | Print values. TYPE: `u8 u16 u32 i32 u64 f32 f64 ptr str`. COUNT is decimal                     |
-| `write TYPE ADDRESS VALUE...` | Write values of that type                                                                      |
-| `dump ADDRESS [LENGTH]`       | Hex dump                                                                                       |
-| `call ADDRESS [ARG...]`       | Call a function with up to eight arguments, print `rax`                                        |
-| `callf ADDRESS [ARG...]`      | The same, print the float result                                                               |
-| `objects [TEXT]`              | Engine objects whose `class:instance` name holds TEXT                                          |
-| `crew VEHICLE`                | The places of its crew and their weapons, such as `crew tec_18882221`                          |
-| `messages OBJECT`             | The message handlers of an object                                                              |
-| `links OBJECT`                | The objects it points to, with the offset of each pointer                                      |
-| `control NAME [down\|up]`     | Trigger a control of the game by name. Without a state: press and release                      |
-| `key VK [down\|up]`           | Press a key or mouse button through the game's own input code. VK is decimal, or hex with `0x` |
-| `mouse DX DY`                 | Move the mouse for the mods, in counts                                                         |
+| Command                       | Effect                                                                                          |
+|-------------------------------|-------------------------------------------------------------------------------------------------|
+| `help`                        | List all commands, with those that mods added                                                   |
+| `read TYPE ADDRESS [COUNT]`   | Print values. TYPE: `u8 u16 u32 i32 u64 f32 f64 ptr str`. COUNT is decimal                      |
+| `write TYPE ADDRESS VALUE...` | Write values of that type                                                                       |
+| `dump ADDRESS [LENGTH]`       | Hex dump                                                                                        |
+| `call ADDRESS [ARG...]`       | Call a function with up to eight arguments, print `rax`                                         |
+| `callf ADDRESS [ARG...]`      | The same, print the float result                                                                |
+| `objects [TEXT]`              | Engine objects whose `class:instance` name holds TEXT                                           |
+| `crew VEHICLE`                | The places of its crew and their weapons, such as `crew tec_18882221`                           |
+| `damage VEHICLE`              | How damaged its parts are from 0 to 1, its fuel, and its ammunition with the names and the kind |
+| `sight VEHICLE`               | The sights of its crew, where its shell is after 1000 m, and where a shell hits now             |
+| `messages OBJECT`             | The message handlers of an object                                                               |
+| `links OBJECT`                | The objects it points to, with the offset of each pointer                                       |
+| `control NAME [down\|up]`     | Trigger a control of the game by name. Without a state: press and release                       |
+| `key VK [down\|up]`           | Press a key or mouse button through the game's own input code. VK is decimal, or hex with `0x`  |
+| `mouse DX DY`                 | Move the mouse for the mods, in counts                                                          |
 
 An argument of `call` is an address expression, `f:1.5` for a float or `s:text` for a C string. `ptr` values print as
-`library+offset` when they point into a game library.
+`library+offset` when they point into a game library. A call that crashes prints an error, and the game goes on.
 
 ## Examples
 

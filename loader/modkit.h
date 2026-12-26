@@ -14,6 +14,15 @@ namespace mk
 	const char* dir(); // <game>\modkit
 	void*       iat_patch( HMODULE mod, const char* dll, const char* fn, void* repl );
 
+	// guard.cpp: a mod is an index, 0 is the loader itself
+	inline constexpr int max_mods = 32;
+	void                 guard_init( HMODULE self );
+	int                  mod_add( HMODULE dll, const char* name );
+	const char*          mod_name( int mod );
+	bool                 mod_off( int mod );
+	int                  mod_calling( const void* return_address );
+	bool                 guarded( int mod, void ( *fn )( void* ), void* arg, char* report = nullptr, size_t report_size = 0 );
+
 	// engine.cpp
 	bool        engine_ready(); // the object manager exists and the build fits
 	void*       objman();
@@ -41,6 +50,33 @@ namespace mk
 	void send_key( int vk, int down );
 	void mouse_delta( int* dx, int* dy );
 	void mouse_move( int dx, int dy );
+	void input_forget( int mod );
+	void key_name( int vk, char* out, size_t size );
+
+	// menu.cpp
+	void menu_init();
+	bool menu_open();
+	bool menu_key( int vk, bool down, bool first );
+	int  menu_add( const char* title, gtm_option* options, int count, gtm_option_fn changed, void* user );
+	void menu_show( const char* title );
+
+	// sight.cpp
+	int   vehicle_sight( void* vehicle, int place, gtm_sight* out );
+	float shell_path( void* vehicle, float metres, float out[3] );
+	int   shell_hit( void* vehicle, float out[3], void** unit, float* spread );
+	int   unit_spotted( void* unit, float position[3] );
+	int   battle_area( float out[4] );
+	float ground_height( float x, float z );
+	bool  ray( const float from[3], const float to[3], void* skip, float out[3], void** unit );
+
+	// status.cpp
+	int   vehicle_shell_info( void* vehicle, int index, gtm_shell_info* out );
+	int   vehicle_damage( void* vehicle, float* out, int count );
+	float vehicle_fuel( void* vehicle );
+	void  unit_protect( void* unit, int on );
+	int   unit_refill( void* unit );
+	int   unit_repair( void* unit );
+	int   vehicle_reload( void* vehicle );
 
 	// game.cpp
 	void*       selected();
@@ -53,6 +89,7 @@ namespace mk
 	void*       vehicle_taken();
 	void        vehicle_input( const gtm_vehicle_input* input );
 	int         vehicle_state( void* vehicle, gtm_vehicle_state* out );
+	bool        weapon_now( void* vehicle, void** weapon, void** shell_def ); // the weapon in use and its shell, null for none
 	int         vehicle_shell( void* vehicle, int index, gtm_shell* out );
 	int         vehicle_place( void* vehicle, int index, gtm_place* out );
 	int         vehicle_weapon( void* vehicle, int place, int index, gtm_weapon* out );
@@ -61,6 +98,7 @@ namespace mk
 	int         vehicle_seat( void* soldier );
 	int         in_battle();
 	void*       unit_at( const char* cls, int index );
+	int         units( const char* cls, void** out, int max );
 	int         vehicle_kind( void* vehicle );
 	int         soldier_weapon( void* soldier, int index, gtm_weapon* out );
 	int         soldier_throw( const float target[3] );
@@ -74,12 +112,19 @@ namespace mk
 	int         screen_point( const float world[3], float* x, float* y );
 	int         soldier_take( void* soldier );
 	void        soldier_release();
+	void        protect_forget( int mod );
+	void        units_forget( int mod ); // releases the unit that the mod took
 	void*       soldier_taken();
+	int         soldier_eye( void* unit, float eye[3] );
 	void        soldier_input( const gtm_soldier_input* input );
 	int         soldier_state( void* soldier, gtm_soldier_state* out );
 
 	// draw.cpp
-	void draw_size( int* width, int* height );
-	void draw_text( int x, int y, uint32_t argb, const char* text );
-	void draw_line( float x0, float y0, float x1, float y1, float width, uint32_t argb );
+	void  draw_size( int* width, int* height );
+	void  draw_size_last( int* width, int* height );
+	void  draw_text( int x, int y, uint32_t argb, const char* text );
+	void  draw_line( float x0, float y0, float x1, float y1, float width, uint32_t argb );
+	void  draw_rect( float x, float y, float width, float height, uint32_t argb );
+	void  draw_string( float x, float y, float size, uint32_t argb, const char* text );
+	float text_width( float size, const char* text );
 } // namespace mk

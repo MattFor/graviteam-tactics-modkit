@@ -117,7 +117,13 @@ speed, side, the driver's controls, turrets, weapons and shells.
   gravity alone gives 9.8.
 - A shell type with several charges has one speed for each, and a flag for a high arc. The loader takes the strongest
   charge that reaches the point within the elevation of the mount.
-- `i_shellphys` creates each shell and bullet with a start point, a direction and a speed.
+- `i_shellphys` creates each shell and bullet with a start point, a direction and a speed. Drag takes speed off:
+  `distance = v0 / k * ln( 1 + k * t )`, with `k` from the shell type. Wind moves the shell sideways. `shell_path` and
+  `shell_hit` use the same formula.
+- The parts that a hit can break are a tree in the vehicle. Each has a level from 0 to 1 and a function that takes its
+  hits. Direct hits arrive in a list that the vehicle works off once a step. Blast, the wave of an explosion and
+  splinters come through three vtable slots.
+- A shell type has a reserve and the ready racks. The crew loads faster from a rack, and fills it from the reserve.
 
 A soldier thinks in every simulation step while he is on foot: a state machine chooses where he goes, his pose and
 his gait. The loader hooks each call to it.
@@ -126,6 +132,9 @@ his gait. The loader hooks each call to it.
   vector, a pause of his target choice and shots to fire. Each runs out within a second, so the AI has him back
   when the mod stops.
 - After it, the loader changes the pose and gait bits the think chose: stay or lie, move or fast.
+- Two animations fit "stay + fast": a jog of 3 m/s, and the sprint of 4.5 m/s, which also has the bit "under fire".
+  Without that bit the game takes either.
+- The points on his body, such as `head2` for the eyes, have names. A vtable slot gives their place in his model.
 - Fire near a soldier raises his suppression. Above 1 he lies in panic and follows no order. The loader holds it at
   0 for the player's soldier.
 - A soldier in a vehicle, wounded or in a scripted move is left alone.
@@ -143,13 +152,23 @@ reads both. The game opens and closes the map by the height of the camera, unles
 ## Drawing
 
 `i_simplefont:simplefont` draws text and `i_lines2d:lines2d` draws lines, both in screen pixels. They work only while
-the engine draws a frame. The `render` message of `i_cursor:cursor` is such a moment, late in the frame.
+the engine draws a frame. The `render` message of `i_cursor:cursor` is such a moment, late in the frame. The font has
+two sizes: `draw_string` takes the nearer one and scales it.
+
+## What a side sees
+
+`i_visman:visman` holds a record for each unit: how well the player's side sees it, and the place of its last mark.
+`unit_spotted` reads it. `i_gamespec:gamespec` holds the battle area, and `i_landbase:landbase` gives the height of the
+ground. North is +z.
 
 ## Camera
 
 `i_gamecam:gamecam` is the camera. Its free mode has a position, a yaw and a pitch, and the game keeps the eye a set
 height above the ground. `camera_set` writes all four before the camera's own `tick`. The vertical field of view is
 one float, and the game leaves a new value alone: `camera_fov` zooms with it.
+
+At the end of its `tick` the game moves the eye out of units and walls and smooths its height. For a camera inside a tank
+that is 3 m. The loader skips that step for a camera that a mod sets.
 
 ## Data files
 

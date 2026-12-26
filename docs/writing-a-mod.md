@@ -16,7 +16,9 @@ cp my-mod.dll "$(tools/gtctl path)/modkit/mods/"
 ```
 
 [Direct Control](https://github.com/MattFor/graviteam-tactics-direct-control) is a full mod in a repository of its
-own, with CMake, a settings file, a battle test and a release.
+own, with CMake, options, a battle test and a release.
+[Minimap](https://github.com/MattFor/graviteam-tactics-minimap) and
+[Cheat Menu](https://github.com/MattFor/graviteam-tactics-cheat-menu) are small ones, one source file each.
 
 ## What a mod can do
 
@@ -28,19 +30,44 @@ own, with CMake, a settings file, a battle test and a release.
 | Take keys away from the game       | `capture_key`                                                                         |
 | Press the game's own controls      | `control`                                                                             |
 | Know when a menu covers the battle | `in_battle`                                                                           |
-| Work with units                    | `selected`, `select`, `unit_at`, `vehicle_of`, `unit_name`, `unit_is_players`         |
+| Give the player options            | `menu`, `menu_show`, `key_name`                                                       |
+| Work with units                    | `selected`, `select`, `units`, `vehicle_of`, `unit_name`, `unit_is_players`           |
+| Know what the player's side sees   | `unit_spotted`, `battle_area`, `ground_height`                                        |
+| Show damage, fuel and ammunition   | `vehicle_damage`, `vehicle_fuel`, `vehicle_shell_info`                                |
+| Build a sight                      | `vehicle_sight`, `shell_path`, `shell_hit`                                            |
+| Cheat                              | `unit_protect`, `unit_refill`, `unit_repair`, `vehicle_reload`                        |
 | Drive a vehicle, a gun or a plane  | `vehicle_take`, `vehicle_input`, `vehicle_state`, `vehicle_kind`, `vehicle_release`   |
 | Choose who aims and what fires     | `vehicle_place`, `vehicle_weapon`, `vehicle_use`, `vehicle_fire`, `vehicle_shell`     |
 | Move a soldier on foot             | `soldier_take`, `soldier_input`, `soldier_state`, `soldier_weapon`, `soldier_release` |
 | Throw a grenade                    | `soldier_throw`                                                                       |
 | Get into a vehicle and out         | `soldier_mount`, `soldier_dismount`, `vehicle_seat`                                   |
+| Look through a soldier's eyes      | `soldier_eye`                                                                         |
 | Move the camera                    | `camera_set`, `camera_get`, `camera_fov`                                              |
 | Find what the player aims at       | `ray_hit`, `ground_hit`, `screen_point`                                               |
-| Draw text and lines on the screen  | `draw_text`, `draw_line`, `draw_size`                                                 |
+| Draw on the screen                 | `draw_string`, `text_width`, `draw_rect`, `draw_line`, `draw_size`                    |
 | Change engine code                 | `hook_call`, `hook_vtable`                                                            |
 | Talk to a shell                    | `log`, `add_command`                                                                  |
 
 `mods/example` is 50 lines. Direct Control uses most of the table.
+
+## Options
+
+The options of all mods are in one menu, and the player opens it with `Insert`. A mod gives it an array of rows: keys,
+switches, numbers, choices and actions. Each row points to a `float` of the mod.
+
+```c
+static float size = 300, key = 'M';
+
+static gtm_option page[] = {
+	{ GTM_NUMBER, "map", "size", "Size", &size, 160, 700, 20, NULL },
+	{ GTM_KEY, "keys", "toggle", "Show or hide the map", &key, 0, 0, 0, NULL },
+};
+
+api->menu( "My Mod", page, 2, NULL, NULL );    // in gtm_mod_init
+```
+
+The loader reads the values from `modkit/mods/<mod>.ini` in that call and writes a value when the player changes it. A
+row without a key name, such as an action, is not saved.
 
 ## Rules
 
@@ -48,7 +75,10 @@ own, with CMake, a settings file, a battle test and a release.
 - Return 0 from `gtm_mod_init` to stay loaded. First check that `api->version` is not below the version your mod
   needs. A newer loader keeps every function of the older ones.
 - Give captured keys and the cursor back while `in_battle` is 0. The player needs them for the menu.
-- Do nothing in `DllMain` but read your own settings.
+- A mod that crashes in a handler, a command or an option is switched off until the next start of the game. The loader
+  writes the place of the crash to `modkit/modkit.log`, gives the mod's keys back and releases its unit. A crash in a
+  function that the mod put into the engine with `hook_call` or `hook_vtable` still ends the game.
+- Do nothing in `DllMain`.
 - The engine makes its objects when a battle loads and frees them when it ends. Do not keep an object pointer from
   one frame to the next: call `find` again, or `vehicle_taken` and `soldier_taken` for the player's unit.
 - Draw only in a handler of the `render` message of `i_cursor:cursor`. With `GTM_AFTER` the drawing lies over the

@@ -11,7 +11,7 @@ extern "C"
 {
 #endif
 
-#define GTM_API_VERSION 2
+#define GTM_API_VERSION 3
 
 	// An engine message handler. message + 0x08 is its name, message + 0x10 the time step of "tick" and "ctrl_tick".
 	typedef void ( *gtm_message_fn )( void* object, void* message, void* user );
@@ -31,7 +31,7 @@ extern "C"
 		float throttle;       // -1 full reverse .. 1 full forward
 		float steer;          // -1 left .. 1 right
 		float brake;          // 0 .. 1
-		int   aim;            // 1: the gunner lays the gun so that a shell reaches target
+		int   aim;            // 1: the gunner lays the gun so that a shell reaches target. Since version 3, 2: the bore points at target
 		float target[3];      // a point in the world
 		int   fire;           // 1: fire the weapon in use as soon as a round is loaded; the crew loads the next one
 		int   fire_secondary; // 1: fire the other weapon on the same mount, such as the coaxial machine gun
@@ -124,6 +124,83 @@ extern "C"
 		int         shots;  // shots it has fired
 		const char* weapon; // the game's name of it: "B_792"
 	} gtm_soldier_state;
+
+	// Since version 3: what the game's own texts say about a type of ammunition.
+	typedef struct gtm_shell_info
+	{
+		const char* name;       // "5 cm PzGr.39"
+		const char* short_name; // "PzGr.39"
+		const char* kind;       // "AP", "APC", "APHE", "APCR", "HEAT", "HE", "FRAG", "SMK", "CAN", "FL"
+	} gtm_shell_info;
+
+	// Since version 3: what a man sees at his place in a vehicle.
+	typedef struct gtm_sight
+	{
+		const char* name;     // the game's name of the sight he uses: "m38"
+		int         optical;  // 0: he looks over the gun or out of the hatch
+		float       eye[3];   // in the world
+		float       right[3]; // the way he looks now
+		float       up[3];
+		float       forward[3];
+		float       fov;      // rad, the field of view of the sight
+		float       zoom;     // its magnification
+		float       hatch[3]; // where he stands in the open hatch, or eye when he has none
+	} gtm_sight;
+
+	// Since version 3: what the player's side knows of a unit.
+	enum
+	{
+		GTM_HIDDEN,
+		GTM_CONTACT, // something is there; the place is not exact
+		GTM_SEEN,
+		GTM_LOST // seen before; the place is the last known one
+	};
+
+	// Since version 3: the parts of a vehicle that vehicle_damage reports.
+	enum
+	{
+		GTM_ENGINE,
+		GTM_TRANSMISSION,
+		GTM_LEFT_TRACK,
+		GTM_RIGHT_TRACK,
+		GTM_WHEELS, // of a vehicle without tracks
+		GTM_BARREL,
+		GTM_GUN_DRIVE,    // what raises the gun
+		GTM_TURRET_DRIVE, // what turns the turret
+		GTM_OPTICS,
+		GTM_RADIO,
+		GTM_FUEL_TANKS,
+		GTM_AMMO_RACKS,
+		GTM_BATTERY,
+		GTM_AUTOLOADER,
+		GTM_FIRE, // 1 while the vehicle burns
+		GTM_PARTS
+	};
+
+	// Since version 3: one line of a page in the options menu.
+	enum
+	{
+		GTM_HEADING,
+		GTM_TOGGLE, // value 0 or 1
+		GTM_NUMBER, // value from low to high in steps
+		GTM_CHOICE, // value is the index of one of choices
+		GTM_KEY,    // value is a Windows virtual-key code, 0 for none
+		GTM_ACTION  // a button: changed is called, value may be NULL
+	};
+
+	typedef struct gtm_option
+	{
+		int                kind;
+		const char*        section; // where the value is in the settings file of the mod, modkit/mods/<mod>.ini
+		const char*        key;     // NULL: the value is not saved
+		const char*        label;
+		float*             value; // of the mod. The loader reads it from the file once and writes it when the player changes it
+		float              low, high, step;
+		const char* const* choices; // NULL after the last one
+	} gtm_option;
+
+	// Runs after the player changed the option with this index, or chose the action.
+	typedef void ( *gtm_option_fn )( int index, void* user );
 
 	typedef struct gtm_api
 	{
@@ -252,8 +329,8 @@ extern "C"
 		// The place a soldier has in his vehicle, or -1 when he is on foot.
 		int ( *vehicle_seat )( void* soldier );
 
-		// 1 while the player sees the battle and no menu, map, question or statistics page covers it. A mod that holds
-		// keys or the mouse must give them back while this is 0: the player needs them for the menu.
+		// 1 while the player sees the battle and no menu, map, question or statistics page covers it, nor the options
+		// menu of the mods. A mod that holds keys or the mouse must give them back while this is 0.
 		int ( *in_battle )( void );
 
 		// The weapons of a soldier: index 0 is the one in his hands, the next are his grenades. Returns -1 past the last one.
@@ -278,6 +355,75 @@ extern "C"
 		// The units of the battle one by one: class "i_techn" for vehicles and guns, "i_human" for soldiers, index from 0.
 		// NULL past the last one.
 		void* ( *unit_at )( const char* cls, int index );
+
+		// Since version 3.
+
+		// All units of a class at once: writes at most max of them to out and returns how many there are.
+		int ( *units )( const char* cls, void** out, int max );
+
+		// Adds a page to the options menu of the mods. The player opens the menu with a key (Insert) and changes the
+		// values there. title, options and all they point to must stay valid; options must not move.
+		int ( *menu )( const char* title, gtm_option* options, int count, gtm_option_fn changed, void* user );
+
+		// Opens the page with this title. The same page again, or NULL while the menu is open, closes the menu.
+		void ( *menu_show )( const char* title );
+
+		// The name of a key on the keyboard of the player: "W", "Space", "Left mouse button". Writes "none" for 0.
+		void ( *key_name )( int vk, char* out, size_t size );
+
+		// More 2D drawing, under the rules of draw_text. size is the height of the letters in pixels.
+		void ( *draw_rect )( float x, float y, float width, float height, uint32_t argb );
+		void ( *draw_string )( float x, float y, float size, uint32_t argb, const char* text );
+		float ( *text_width )( float size, const char* text );
+
+		// The names and the kind of the shell type of a vehicle, for the indexes of vehicle_shell.
+		int ( *vehicle_shell_info )( void* vehicle, int index, gtm_shell_info* out );
+
+		// How damaged each part is, from 0 (intact) to 1 (broken), for the first count of GTM_ENGINE and the others.
+		// -1: the vehicle has no such part.
+		int ( *vehicle_damage )( void* vehicle, float* out, int count );
+
+		// The fuel left, 0 to 1. -1 for a vehicle without an engine.
+		float ( *vehicle_fuel )( void* vehicle );
+
+		// The sight a place of the crew uses, and the view through it. An empty place has one too. Returns -1 without a place.
+		int ( *vehicle_sight )( void* vehicle, int place, gtm_sight* out );
+
+		// Where the shell in use of the weapon in use is after it flew metres along the bore, with its drop and the wind:
+		// for the range marks of a sight. Returns the seconds it takes, or -1 without a weapon.
+		float ( *shell_path )( void* vehicle, float metres, float out[3] );
+
+		// Where that shell hits when the gun fires now, and what: the unit, or NULL for the ground, a building or nothing.
+		// spread is the radius in metres around the point that takes 95 of 100 shells of a vehicle that stands; may be NULL.
+		// Returns 0 when it hits nothing within 20 seconds.
+		int ( *shell_hit )( void* vehicle, float out[3], void** unit, float* spread );
+
+		// What the player's side knows of a unit: GTM_HIDDEN and the others, and the place to show on a map.
+		// A unit of his own side is always GTM_SEEN.
+		int ( *unit_spotted )( void* unit, float position[3] );
+
+		// The battle area: least x, least z, greatest x, greatest z. Returns -1 without a battle.
+		int ( *battle_area )( float out[4] );
+
+		// The height of the ground at a place, or 0 without a battle.
+		float ( *ground_height )( float x, float z );
+
+		// Where the eyes of a soldier are, for a view from them. They move with his animation. Returns -1 without a soldier.
+		int ( *soldier_eye )( void* soldier, float eye[3] );
+
+		// Cheats. unit is a vehicle, a gun or a soldier.
+
+		// Hits do nothing to the unit and the men in it while on is 1. NULL: every unit of the player's side.
+		void ( *unit_protect )( void* unit, int on );
+
+		// Puts back the ammunition the unit had at the start of the battle, and the fuel.
+		int ( *unit_refill )( void* unit );
+
+		// Repairs a vehicle, puts out its fire and heals its live crew, or heals a live soldier. A destroyed vehicle stays so.
+		int ( *unit_repair )( void* unit );
+
+		// The weapons of a vehicle that load now are ready at once.
+		int ( *vehicle_reload )( void* vehicle );
 	} gtm_api;
 
 	// Called once on the game's main thread after the engine has started. Return 0 to stay loaded.

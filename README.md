@@ -11,12 +11,13 @@ Mod loader, mod API and tools for Graviteam Tactics: Tunisia 1943 and Mius-Front
 ## Features
 
 - The loader is one DLL in the game folder. It loads every mod in `modkit/mods` and changes no game file.
-- The mod API is one C header: engine objects and their messages, keys, vehicles, guns, aircraft, soldiers, the
-  camera, 2D drawing.
-- On Linux it also prevents a deadlock of Wine that can stop the game at its start or on the way back to the menu.
+- The options of all mods, with their keys, are in one menu in the game. `Insert` opens it.
+- A mod that crashes is switched off, and the game goes on.
+- The mod API is one C header: engine messages, keys, vehicles, aircraft, soldiers, sights, damage, camera, drawing.
+- On Linux it also prevents a deadlock of Wine at the start of the game.
 - A console reads and writes memory, calls engine functions and presses keys in the running game, from a shell.
-- `gtctl` plays a battle on a hidden display, so a test needs no window. It sends commands and takes screenshots.
-- `gtdata` unpacks the game's packs and prints its compiled configs. `gtre` decompiles its libraries with Ghidra.
+- `gtctl` plays a battle on a hidden display, sends commands and takes screenshots.
+- `gtdata` unpacks the game's packs and prints its configs. `gtre` decompiles its libraries with Ghidra.
 
 ## Requirements
 
@@ -46,6 +47,8 @@ A mod is a program: it can do everything on your PC that you can. Install only m
 ### Mods
 
 - [Direct Control](https://github.com/MattFor/graviteam-tactics-direct-control): take over any vehicle, gun or soldier.
+- [Minimap](https://github.com/MattFor/graviteam-tactics-minimap): the battle from above in a corner.
+- [Cheat Menu](https://github.com/MattFor/graviteam-tactics-cheat-menu): no damage, endless ammunition, repairs.
 
 ## Usage
 
