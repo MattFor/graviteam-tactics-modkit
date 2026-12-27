@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [1.4.0] - 02:07 CET 27-12-2026
 
 ### Added
 
@@ -10,7 +10,7 @@
 
 ### Fixed
 
-- A camera position that is not a number no longer stops the game.
+- A camera position that is not a number does not stop the game.
 - A soldier who needs long to take a grenade out still throws it.
 
 ## [1.3.1] - 20:19 CET 26-12-2026
@@ -126,6 +126,7 @@
 - `gtctl`: play a battle without a window, send console commands, take screenshots.
 - `gtdata` and `gtre`: read the game's packs and configs, decompile its libraries.
 
+[1.4.0]: https://github.com/MattFor/graviteam-tactics-modkit/releases/tag/v1.4.0
 [1.3.1]: https://github.com/MattFor/graviteam-tactics-modkit/releases/tag/v1.3.1
 [1.3.0]: https://github.com/MattFor/graviteam-tactics-modkit/releases/tag/v1.3.0
 [1.2.0]: https://github.com/MattFor/graviteam-tactics-modkit/releases/tag/v1.2.0
