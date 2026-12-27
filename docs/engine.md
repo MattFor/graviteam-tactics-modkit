@@ -5,11 +5,13 @@ and each fact here was confirmed in the running game with the [console](console.
 
 ## Game builds
 
-The loader fits one build of the engine:
+The loader checks the engine build at start:
 
 | Game                            | Engine          | Build                                | Modkit          |
 |---------------------------------|-----------------|--------------------------------------|-----------------|
 | Steel Armor: Blaze of War       | GRAVITECH2 5.81 | linked on 26 September 2015          | 1.4.0 and later |
+| Graviteam Tactics: Tunisia 1943 | GRAVITECH3 6.02 | `Dec 27 2026 00:49:33 final release` | 1.4.1 and later |
+| Graviteam Tactics: Mius-Front   | GRAVITECH3 6.02 | `Dec 27 2026 00:49:33 final release` | 1.4.1 and later |
 | Graviteam Tactics: Tunisia 1943 | GRAVITECH3 6.02 | `Dec 18 2026 16:03:54 final release` | 1.0.2 and later |
 | Graviteam Tactics: Mius-Front   | GRAVITECH3 6.02 | `Dec 18 2026 16:03:54 final release` | 1.0.2 and later |
 | Graviteam Tactics: Tunisia 1943 | GRAVITECH3 6.02 | `Nov 21 2026 16:21:40 final release` | 1.0.0, 1.0.1    |

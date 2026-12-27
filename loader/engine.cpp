@@ -119,6 +119,57 @@ namespace
 
 	bool build_fits()
 	{
+#ifdef _WIN64
+		static int picked = -1;
+		auto       fits   = []( const build::release& r, const build::library** bad, uint32_t* seen ) {
+			for ( const build::library& lib : r.libraries )
+			{
+				auto base = ( uint8_t* )GetModuleHandleA( lib.name );
+				if ( !base )
+				{
+					continue;
+				}
+				auto nt = ( IMAGE_NT_HEADERS* )( base + ( ( IMAGE_DOS_HEADER* )base )->e_lfanew );
+				if ( nt->FileHeader.TimeDateStamp != lib.timestamp || nt->OptionalHeader.SizeOfImage != lib.image_size )
+				{
+					*bad  = &lib;
+					*seen = nt->FileHeader.TimeDateStamp;
+					return false;
+				}
+			}
+			return true;
+		};
+		const build::library* bad  = nullptr;
+		uint32_t              seen = 0;
+		if ( picked >= 0 )
+		{
+			if ( fits( build::releases[picked], &bad, &seen ) )
+			{
+				return true;
+			}
+			mk::log( "%s is from another game build (time stamp %08x, expected %08x): the modkit stays off until it is updated", bad->name, seen, bad->timestamp );
+			return false;
+		}
+		for ( int i = 0; i < ( int )std::size( build::releases ); ++i )
+		{
+			const build::library* err = nullptr;
+			uint32_t              ts  = 0;
+			if ( fits( build::releases[i], &err, &ts ) )
+			{
+				picked        = i;
+				build::active = build::releases[i].values;
+				mk::log( "engine build %s", build::releases[i].name );
+				return true;
+			}
+			if ( !bad )
+			{
+				bad  = err;
+				seen = ts;
+			}
+		}
+		mk::log( "%s is from another game build (time stamp %08x, expected %08x): the modkit stays off until it is updated", bad->name, seen, bad->timestamp );
+		return false;
+#else
 		for ( const build::library& lib : build::libraries )
 		{
 			auto base = ( uint8_t* )GetModuleHandleA( lib.name );
@@ -134,6 +185,7 @@ namespace
 			}
 		}
 		return true;
+#endif
 	}
 } // namespace
 

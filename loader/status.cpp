@@ -368,7 +368,7 @@ int mk::vehicle_damage( void* v, float* out, int count )
 	auto worse = [&]( int part, float value ) { level[part] = std::max( level[part], std::clamp( value, 0.0f, 1.0f ) ); };
 
 	each_part( v, [&]( char* part ) {
-		static constexpr struct
+		const struct
 		{
 			uintptr_t handler;
 			int       part;
