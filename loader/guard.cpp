@@ -2,6 +2,7 @@
 // comes back from the call, writes the place to the log and calls that mod no more. The game goes on.
 #include "modkit.h"
 
+#include <cstddef>
 #include <cstdio>
 #include <cstring>
 #include <iterator>
@@ -18,9 +19,49 @@ namespace
 	entry mods[mk::max_mods] = { { "the loader", 0, 0, false } }; // index 0 is the loader itself
 	int   mod_count          = 1;
 
+#ifdef _WIN64
+	void restore( CONTEXT* now, const CONTEXT& resume )
+	{
+		*now = resume;
+	}
+#else
+	// The 32-bit RtlCaptureContext stores where the caller's caller goes on. This one stores the place of its own call.
+	extern "C" __attribute__( ( returns_twice ) ) void capture( CONTEXT* );
+	static_assert( offsetof( CONTEXT, Edi ) == 156 && offsetof( CONTEXT, Ebp ) == 180 && offsetof( CONTEXT, Esp ) == 196 );
+	asm( R"(
+	.text
+	.globl _capture
+_capture:
+	mov  4(%esp), %eax
+	mov  %edi, 156(%eax)
+	mov  %esi, 160(%eax)
+	mov  %ebx, 164(%eax)
+	mov  %ebp, 180(%eax)
+	mov  (%esp), %ecx
+	mov  %ecx, 184(%eax)
+	lea  4(%esp), %ecx
+	mov  %ecx, 196(%eax)
+	ret
+)" );
+	#define RtlCaptureContext capture
+
+	void restore( CONTEXT* now, const CONTEXT& resume )
+	{
+		now->Edi = resume.Edi;
+		now->Esi = resume.Esi;
+		now->Ebx = resume.Ebx;
+		now->Ebp = resume.Ebp;
+		now->Eip = resume.Eip;
+		now->Esp = resume.Esp;
+	}
+#endif
+
 	struct frame
 	{
-		CONTEXT       resume;
+		CONTEXT resume;
+#ifndef _WIN64
+		DWORD handlers; // the exception handlers of this thread: those of the functions that a crash leaves are gone
+#endif
 		frame*        outer;
 		int           mod;
 		volatile bool crashed;
@@ -68,11 +109,11 @@ namespace
 			}
 			return EXCEPTION_CONTINUE_SEARCH;
 		}
-		f->crashed           = true;
-		f->where             = record.ExceptionAddress;
-		f->address           = address;
-		f->code              = record.ExceptionCode;
-		*info->ContextRecord = f->resume;
+		f->crashed = true;
+		f->where   = record.ExceptionAddress;
+		f->address = address;
+		f->code    = record.ExceptionCode;
+		restore( info->ContextRecord, f->resume );
 		return EXCEPTION_CONTINUE_EXECUTION;
 	}
 } // namespace
@@ -130,6 +171,9 @@ __attribute__( ( noinline ) ) bool mk::guarded( int mod, void ( *fn )( void* ), 
 	f.outer   = ( frame* )TlsGetValue( top );
 	f.mod     = mod;
 	f.crashed = false;
+#ifndef _WIN64
+	f.handlers = __readfsdword( 0 );
+#endif
 	RtlCaptureContext( &f.resume ); // a crash comes back to here
 	if ( !f.crashed )
 	{
@@ -138,6 +182,9 @@ __attribute__( ( noinline ) ) bool mk::guarded( int mod, void ( *fn )( void* ), 
 		TlsSetValue( top, f.outer );
 		return true;
 	}
+#ifndef _WIN64
+	__writefsdword( 0, f.handlers );
+#endif
 	TlsSetValue( top, f.outer );
 	char place[MAX_PATH], text[MAX_PATH + 96];
 	snprintf( text, sizeof text, "crash %08lx at %s, address 0x%zx", f.code, sym( f.where, place, sizeof place ), ( size_t )f.address );

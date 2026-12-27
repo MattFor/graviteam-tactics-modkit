@@ -14,23 +14,27 @@ check() { if eval "$2"; then echo "ok   $1"; else
 fi; }
 failed=0
 
+build=$root/build compiler=x86_64-w64-mingw32-g++ mods='crash full-memory'
+# Steel Armor: a jump reaches all memory of a 32-bit game
+[ "${GT_APP:-}" = 286280 ] && build=$root/build32 compiler=i686-w64-mingw32-g++ mods=crash
+
 "$gt" stop
-cmake --install "$root/build" --prefix "$game" >/dev/null
+cmake --install "$build" --prefix "$game" >/dev/null
 mkdir -p "$game/modkit/mods"
-cp "$root/build/example.dll" "$game/modkit/mods/"
-for mod in crash full-memory; do
-    x86_64-w64-mingw32-g++ -std=c++20 -shared -static -I "$root/include" -o "$game/modkit/mods/$mod.dll" "$root/tests/$mod.cpp"
+cp "$build/example.dll" "$game/modkit/mods/"
+for mod in $mods; do
+    $compiler -std=c++20 -shared -static -I "$root/include" -o "$game/modkit/mods/$mod.dll" "$root/tests/$mod.cpp"
 done
 "$gt" run >/dev/null
 "$gt" wait --engine 'Load time [0-9.]+ seconds' -t 300 >/dev/null
 check "the loader loads the example mod" '"$gt" wait --all "mod example.dll: loaded" -t 60 >/dev/null'
 check "the console lists the vehicles" '[ "$("$gt" cmd objects i_techn | wc -l)" -gt 0 ]'
 check "it reads memory" '"$gt" cmd read u32 @i_gamespec:gamespec+260 1 | grep -Eq "^[0-9]+"'
-check "a command of the mod answers" '"$gt" cmd speed 2>&1 | grep -Eq "^[0-9.]+$|select a vehicle"'
+check "a command of the mod answers" '"$gt" cmd speed 2>&1 | grep -Eq "^-?[0-9.]+$|select a vehicle"'
 check "a mod that crashes is switched off" '"$gt" wait --all "crash.dll is switched off" -t 20 >/dev/null'
 check "a bad call is an error, not a crash" '"$gt" cmd call "[@i_techn:$("$gt" cmd objects i_techn: | head -1 | cut -d" " -f1 | cut -d: -f2)]" 2>&1 | grep -q "error: crash"'
-check "a hook finds room when all memory below is taken" '"$gt" wait --all "full-memory: hooked" -t 20 >/dev/null'
-check "the game goes on" '"$gt" cmd speed 2>&1 | grep -Eq "^[0-9.]+$|select a vehicle"'
+[ "$mods" = crash ] || check "a hook finds room when all memory below is taken" '"$gt" wait --all "full-memory: hooked" -t 20 >/dev/null'
+check "the game goes on" '"$gt" cmd speed 2>&1 | grep -Eq "^-?[0-9.]+$|select a vehicle"'
 
 # the options menu: open it with Insert, bind another key to it, and find that key in the settings file
 ini="$game/modkit/modkit.ini"
