@@ -6,7 +6,7 @@
 
 Mod loader, mod API and tools for Graviteam Tactics: Tunisia 1943, Mius-Front and Steel Armor: Blaze of War.
 
-![Four views of the modkit: a mod in C++, a Sherman that fires on a console call, the log of the loader, and the ammunition table printed by gtdata](docs/images/showcase.png)
+![Four views of the modkit: a mod in C++, the mods in one battle, the log of the loader, and the ammunition table printed by gtdata](docs/images/showcase.png)
 
 ## Features
 
