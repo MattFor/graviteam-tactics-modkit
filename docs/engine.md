@@ -9,15 +9,17 @@ The loader fits one build of the engine:
 
 | Game                            | Engine          | Build                                | Modkit          |
 |---------------------------------|-----------------|--------------------------------------|-----------------|
+| Steel Armor: Blaze of War       | GRAVITECH2 5.81 | linked on 26 September 2015          | 1.4.0 and later |
 | Graviteam Tactics: Tunisia 1943 | GRAVITECH3 6.02 | `Dec 18 2026 16:03:54 final release` | 1.0.2 and later |
 | Graviteam Tactics: Mius-Front   | GRAVITECH3 6.02 | `Dec 18 2026 16:03:54 final release` | 1.0.2 and later |
 | Graviteam Tactics: Tunisia 1943 | GRAVITECH3 6.02 | `Nov 21 2026 16:21:40 final release` | 1.0.0, 1.0.1    |
 | Graviteam Tactics: Mius-Front   | GRAVITECH3 6.02 | `Nov 21 2026 16:21:40 final release` | 1.0.1           |
 
-Both games ship the same libraries, byte for byte.
+Both Graviteam Tactics games ship the same libraries, byte for byte. Steel Armor has an older, 32-bit build of the same
+engine: see [Steel Armor](#steel-armor).
 
-The game writes its build to `out/common_engine.log` at each start. `loader/build.h` holds the link time stamp and
-the size of each game library, with every address and offset that the loader uses. When one library differs, the
+The game writes its build to `out/common_engine.log` at each start. `loader/build.h`, and `loader/build32.h` for Steel
+Armor, hold the link time stamp and the size of each game library, with every address and offset that the loader uses. When one library differs, the
 loader writes one line to `modkit/modkit.log` and does nothing more. The game then runs without mods.
 
 ## Libraries
@@ -191,6 +193,28 @@ that is 3 m. The loader skips that step for a camera that a mod sets.
 | `*.codelib`                   | Windows DLLs                                                               | `gtre decompile`             |
 
 `gtdata` reads text as code page 1251.
+
+## Steel Armor
+
+Steel Armor: Blaze of War runs an older build of the same engine, in 32 bits. The mod API is the same there. These
+things differ for a mod that reaches past the API, and for work on the loader:
+
+- The loader is `x3daudio1_7.dll`, because the game does not import `dinput8.dll`.
+- The libraries are in `bin/rel/x86`. The units are in `basic_physic`, not in `adv_physic`. The controls of the tank are
+  in `adv_tnksim`. There is no `adv_interf`: its classes are in `adv_game`.
+- An array has its count at +8. A field has another offset than in `build.h`: they are in `build32.h`, where `none`
+  marks what this engine does not have.
+- Virtual functions are `__thiscall`. Other functions take their arguments in any register, as the compiler chose.
+  `loader/call32.h` calls and hooks such functions, and `loader/inner.cpp` holds each of them once for both engines.
+- The game leaves the work of one man to the player. `human.vt[0x390]` tells who he is, and the field 0x8a8 of the
+  vehicle holds the number of the gun that he moves. The crew does not touch that gun. The loader hides him from the
+  crew code while a mod has the vehicle.
+- The camera has a mode at `gamecam+0x370`: from 2 on, a place of the crew has the view. `cocpits.vt[0x1c0]` switches
+  to the view from outside.
+- Most parts of a vehicle keep no damage value. A hit changes the vehicle at once, so a repair needs the old numbers.
+  The loader copies them before the first hit.
+
+`GT_APP=286280 tools/gtctl run` starts a mission of the game: it has no saved battle. `GT_IMAGE` picks another mission.
 
 ## A new game build
 

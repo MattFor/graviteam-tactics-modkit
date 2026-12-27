@@ -193,6 +193,17 @@ void mk::send_key( int vk, int down )
 	{
 		return;
 	}
+#ifndef _WIN64
+	// its functions take registers of their own, so the record goes to i_proxy as i_input would send it
+	const bool           button    = vk == VK_LBUTTON || vk == VK_RBUTTON || vk == VK_MBUTTON || vk == VK_XBUTTON1 || vk == VK_XBUTTON2;
+	const uint32_t       held_with = ( held[VK_SHIFT] ? 0x10000u : 0 ) | ( held[VK_CONTROL] ? 0x20000u : 0 ) | ( held[VK_MENU] ? 0x40000u : 0 );
+	build::input_record  record    = { ( uint32_t )vk, held_with | ( down ? 0 : build::record_released ), down ? -1.0f : 1.0f, 0, button ? "mouse" : "keyboard" };
+	build::input_message message   = { lib + build::input_message_vtable, "setinput", 0, &record, 1 };
+	if ( void* proxy = find( "i_proxy", "proxy" ) )
+	{
+		( *( void( ENGINE*** )( void*, void* ) )proxy )[build::object_vt_send / sizeof( void* )]( proxy, &message );
+	}
+#else
 	if ( vk == VK_LBUTTON || vk == VK_RBUTTON || vk == VK_MBUTTON || vk == VK_XBUTTON1 || vk == VK_XBUTTON2 )
 	{
 		( ( void ( * )( void*, uint32_t, bool ) )( lib + build::input_button ) )( input, ( uint32_t )vk, down != 0 );
@@ -202,4 +213,5 @@ void mk::send_key( int vk, int down )
 		// bit 24 (extended key) skips the scan code lookup for the numeric keypad
 		( ( void ( * )( void*, uint32_t, bool, uint32_t ) )( lib + build::input_key ) )( input, ( uint32_t )vk, down != 0, 1u << 24 );
 	}
+#endif
 }

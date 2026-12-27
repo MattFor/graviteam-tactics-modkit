@@ -6,14 +6,10 @@
 #include <cstring>
 #include <iterator>
 
+using build::at;
+
 namespace
 {
-	template <typename T>
-	T& at( void* base, uintptr_t offset )
-	{
-		return *( T* )( ( char* )base + offset );
-	}
-
 	using handler = void ( * )( void* object, void* message );
 
 	struct pass_pair
@@ -103,12 +99,17 @@ namespace
 			h.original  = handlers[i];
 			handlers[i] = thunk;
 			// the pass tables of the object manager hold copies of the handler
-			auto pairs = at<pass_pair*>( manager, build::objman_pass_pairs );
-			for ( uint32_t p = 0; p < at<uint32_t>( manager, build::objman_pass_count ); ++p )
+#ifdef _WIN64
+			auto pair = at<pass_pair*>( manager, build::objman_pass_pairs ), end = pair + at<uint32_t>( manager, build::objman_pass_count );
+#else
+			auto list = ( ( void*( ENGINE* )( void*, const char* ))at<void*>( at<void*>( manager, 0 ), build::objman_vt_listeners ) )( manager, h.message );
+			auto pair = at<pass_pair*>( list, 4 ), end = at<pass_pair*>( list, 8 );
+#endif
+			for ( ; pair != end; ++pair )
 			{
-				if ( pairs[p].object == object && pairs[p].fn == h.original )
+				if ( pair->object == object && pair->fn == h.original )
 				{
-					pairs[p].fn = thunk;
+					pair->fn = thunk;
 				}
 			}
 			mk::log( "hooked %s of %s:%s", h.message, h.cls, h.inst );
@@ -155,7 +156,17 @@ bool mk::engine_ready()
 			return false;
 		}
 	}
+#ifdef _WIN64
 	manager = at<void*>( shell, build::objman_global );
+#else
+	// the frame of ShellStart is below this one on the main thread
+	auto       base = ( void** )( ( NT_TIB* )NtCurrentTeb() )->StackBase;
+	const auto type = ( char* )shell + build::objman_vtable;
+	for ( auto at = ( void** )__builtin_frame_address( 0 ); !manager && at < base; ++at )
+	{
+		manager = *at == type ? at : nullptr;
+	}
+#endif
 	return manager != nullptr;
 }
 
@@ -172,6 +183,15 @@ void* mk::module( const char* name )
 	return mod ? mod : GetModuleHandleA( name );
 }
 
+char* mk::units_library()
+{
+#ifdef _WIN64
+	return ( char* )module( "adv_physic" );
+#else
+	return ( char* )module( "basic_physic" );
+#endif
+}
+
 void* mk::find( const char* cls, const char* inst )
 {
 	if ( !manager || state < 0 )
@@ -179,7 +199,7 @@ void* mk::find( const char* cls, const char* inst )
 		return nullptr;
 	}
 	const char* key[2] = { cls, inst };
-	auto        fn     = ( void* ( * )( void*, const char* const* ))at<void*>( at<void*>( manager, 0 ), build::objman_vt_find );
+	auto        fn     = ( void*( ENGINE* )( void*, const char* const* ))at<void*>( at<void*>( manager, 0 ), build::objman_vt_find );
 	return fn( manager, key );
 }
 
@@ -271,8 +291,8 @@ int mk::control( const char* name, int down )
 	{
 		return -1;
 	}
-	build::input_record record = { 0, down ? 0 : build::record_released, down ? -1.0f : 1.0f, 0, "keyboard", 0 };
-	auto                fn     = ( void ( * )( void*, build::input_record*, const char* ) )at<void*>( at<void*>( user, 0 ), build::user_vt_dispatch );
+	build::input_record record = { 0, down ? 0 : build::record_released, down ? -1.0f : 1.0f, 0, "keyboard" };
+	auto                fn     = ( void( ENGINE* )( void*, build::input_record*, const char* ) )at<void*>( at<void*>( user, 0 ), build::user_vt_dispatch );
 	fn( user, &record, name );
 	return 0;
 }
@@ -288,8 +308,11 @@ static void patch( void* where, const void* bytes, size_t n )
 
 // A 14-byte "jmp target" within reach of a rel32 at site: in the first page of the site's own library, behind its header.
 // On Windows the game takes all memory around its libraries, so a page of our own does not fit there.
-static void* near_jump( const uint8_t* site, const void* target )
+static void* near_jump( [[maybe_unused]] const uint8_t* site, void* target )
 {
+#ifndef _WIN64
+	return target; // a rel32 reaches everything
+#else
 	HMODULE library;
 	if ( !GetModuleHandleExA( GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, ( const char* )site, &library ) )
 	{
@@ -311,6 +334,7 @@ static void* near_jump( const uint8_t* site, const void* target )
 		}
 	}
 	return nullptr;
+#endif
 }
 
 // Points the "call rel32" at site to target. Returns the function it called before, or null when site is no such call.
@@ -336,6 +360,12 @@ void* mk::hook_call( void* site, void* target )
 // Replaces one slot of a vtable. Returns the old function.
 void* mk::hook_vtable( void* vtable, size_t offset, void* target )
 {
+#ifndef _WIN64
+	if ( offset >= build::none )
+	{
+		return nullptr;
+	}
+#endif
 	void** slot = ( void** )( ( char* )vtable + offset );
 	if ( !readable( slot, sizeof *slot ) )
 	{

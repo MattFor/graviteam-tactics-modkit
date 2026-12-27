@@ -6,7 +6,16 @@
       "binaryDir": "build",
       "toolchainFile": "cmake/mingw-w64.cmake",
       "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
+    },
+    {
+      "name": "mingw32",
+      "inherits": "mingw",
+      "binaryDir": "build32",
+      "toolchainFile": "cmake/mingw-w32.cmake"
     }
   ],
-  "buildPresets": [{ "name": "mingw", "configurePreset": "mingw" }]
+  "buildPresets": [
+    { "name": "mingw", "configurePreset": "mingw" },
+    { "name": "mingw32", "configurePreset": "mingw32" }
+  ]
 }

@@ -18,7 +18,7 @@ namespace
 	// Runs after each "tick" of the game camera: once a frame while a battle is on screen.
 	void tick( void*, void* message, void* )
 	{
-		since_log += *( float* )( ( char* )message + 0x10 ); // the seconds this frame took
+		since_log += gtm_message_seconds( message );
 		gtm_vehicle_state state;
 		if ( since_log < 1 || selected_vehicle( &state ) )
 		{

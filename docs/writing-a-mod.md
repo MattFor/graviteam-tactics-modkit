@@ -15,6 +15,12 @@ x86_64-w64-mingw32-g++ -std=c++20 -shared -static -o my-mod.dll my-mod.cpp
 cp my-mod.dll "$(tools/gtctl path)/modkit/mods/"
 ```
 
+Steel Armor is a 32-bit game and needs a DLL of its own from the same source:
+
+```sh
+i686-w64-mingw32-g++ -std=c++20 -shared -static -msse2 -mstackrealign -o my-mod.dll my-mod.cpp
+```
+
 [Direct Control](https://github.com/MattFor/graviteam-tactics-direct-control) is a full mod in a repository of its
 own, with CMake, options, a battle test and a release.
 [Minimap](https://github.com/MattFor/graviteam-tactics-minimap) and
@@ -87,7 +93,8 @@ row without a key name, such as an action, is not saved.
   game's own interface.
 - A hook set with `on_message` outlives its object: the loader installs it again each time the object
   appears.
-- The game's "tick" messages carry the frame time as a float at `message + 0x10`, in seconds of game time.
+- `gtm_message_seconds` gives the game time that a "tick" message is for.
+- Steel Armor has no planes and no pillboxes, and its helicopters do not turn their nose to the aim point.
 - `session( -1 )` tells whether a multiplayer battle runs. Then the units of other players are not the mod's to change.
 - What the API does not cover, a mod reaches through `find` and offsets of its own. Keep such offsets in one place:
   they change with each game build. [docs/engine.md](engine.md) tells how to find them.

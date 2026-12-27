@@ -1,5 +1,18 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- Steel Armor: Blaze of War. The loader of this game is `x3daudio1_7.dll`, in the zip with `-steel-armor` in its name.
+- `gtctl` plays a battle of Steel Armor with `GT_APP=286280`.
+- `gtmod.h`: `GTM_METHOD` and `gtm_message_seconds`, for mods that also run in the 32-bit game.
+
+### Fixed
+
+- A camera position that is not a number no longer stops the game.
+- A soldier who needs long to take a grenade out still throws it.
+
 ## [1.3.1] - 20:19 CET 26-12-2026
 
 ### Fixed

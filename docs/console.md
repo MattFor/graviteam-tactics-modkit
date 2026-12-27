@@ -6,8 +6,8 @@ before the code for it exists, and to script a test.
 ## gtctl
 
 `tools/gtctl` is the shell side of the console. It finds the game through the Steam libraries. Set `GT_GAME_DIR` (and
-on Linux `GT_PROTON`) when it finds the wrong one. `GT_APP=312980` picks Mius-Front; Tunisia 1943 (549080) is the
-default. On Windows, `run` opens the game in its own window, and `shot` does not work.
+on Linux `GT_PROTON`) when it finds the wrong one. `GT_APP=312980` picks Mius-Front and `GT_APP=286280` Steel Armor;
+Tunisia 1943 (549080) is the default. On Windows, `run` opens the game in its own window, and `shot` does not work.
 
 | Command                               | Effect                                                                                                        |
 |---------------------------------------|---------------------------------------------------------------------------------------------------------------|

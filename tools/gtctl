@@ -10,7 +10,7 @@ gtctl wait REGEX [-t SECS] wait for a line in modkit.log (--engine: the game's o
 gtctl shot FILE.png        screenshot of the game started by run (Linux)
 gtctl stop                 stop the game started by run
 
-GT_APP=312980 picks Mius-Front; the default is Tunisia 1943 (549080).
+GT_APP=312980 picks Mius-Front, GT_APP=286280 Steel Armor; the default is Tunisia 1943 (549080).
 GT_GAME_DIR=PATH picks a game folder, such as a sandbox. Games in different folders can run at the same time.
 GT_PREFIX=PATH picks another Proton prefix (compatdata folder); a sandbox makes its own.
 GT_IMAGE=PATH plays another battle description, relative to the game folder, such as one from a mission pack.
@@ -68,10 +68,15 @@ def app_dir(app):
 	return None
 
 
+def starter(game):
+	"""The game's program; Steel Armor has only a 32-bit one."""
+	return next((game / name for name in ("starter_x64.exe", "starter.exe") if (game / name).is_file()), None)
+
+
 def game_dir():
 	path = Path(os.environ["GT_GAME_DIR"]) if "GT_GAME_DIR" in os.environ else app_dir(APP)
-	if not path or not (path / "starter_x64.exe").is_file():
-		sys.exit("gtctl: game not found; set GT_GAME_DIR to the folder that holds starter_x64.exe")
+	if not path or not starter(path):
+		sys.exit("gtctl: game not found; set GT_GAME_DIR to the folder that holds starter_x64.exe or starter.exe")
 	return path
 
 
@@ -180,12 +185,12 @@ def run(args):
 		# a battle started in the menu runs on the player's own profile and replaces his autosave
 		sys.exit("gtctl: --menu works in a sandbox only (gtctl sandbox DIR, then GT_GAME_DIR=DIR)")
 	profile = game / "users/profiles" / args.profile
-	if not profile.is_dir():  # a copy: the real profile is synced by Steam Cloud
+	if not args.menu and not profile.is_dir() and (game / "users/profiles/cloud").is_dir():  # a copy: the real profile is synced by Steam Cloud
 		shutil.copytree(game / "users/profiles/cloud", profile)
 	if (game / "modkit").is_dir():
 		(game / "modkit" / "modkit.log").write_bytes(b"")  # wait and cmd read this run's lines only
 	if sys.platform == "win32":
-		child = subprocess.Popen([str(game / "starter_x64.exe"), *program(args)], cwd=game)
+		child = subprocess.Popen([str(starter(game)), *program(args)], cwd=game)
 		pid.write_text(f"{child.pid} ")
 		print(f"started, pid {child.pid}")
 		return 0
@@ -211,10 +216,10 @@ def run(args):
 		SteamGameId=APP,
 		ENABLE_GAMESCOPE_WSI="0",  # the gamescope layer crashes on some NVIDIA drivers
 	)
-	env.setdefault("WINEDLLOVERRIDES", "dinput8,dbghelp=n,b")  # Wine takes its own DLLs unless told to try the game folder first
+	env.setdefault("WINEDLLOVERRIDES", "dinput8,dbghelp,x3daudio1_7=n,b")  # Wine takes its own DLLs unless told to try the game folder first
 	width, height = args.size.split("x")
 	command = ["gamescope", "--backend", "headless", "-W", width, "-H", height, "-w", width, "-h", height, "--"]
-	command += [*prefix, str(game / "starter_x64.exe"), *program(args)]
+	command += [*prefix, str(starter(game)), *program(args)]
 	with open(game / "modkit" / "run.log", "wb") if (game / "modkit").is_dir() else open(os.devnull, "wb") as out:
 		child = subprocess.Popen(command, cwd=game, env=env, stdout=out, stderr=out, start_new_session=True)
 	pid.write_text(f"{child.pid} {sink}")
@@ -223,9 +228,12 @@ def run(args):
 
 
 def program(args):
-	"""The starter's arguments for the tactical battle saved last; none for the menu."""
+	"""The starter's arguments for the tactical battle saved last, or a mission of Steel Armor; none for the menu."""
 	if args.menu:
 		return []
+	if starter(game_dir()).name == "starter.exe":
+		mission = os.environ.get("GT_IMAGE", "data\\mtc80\\shared\\missions\\iac_m60a1_tp.mispack")
+		return ["root\\programs\\tankgame.progpack,", mission + ",", "users\\profiles,", "steamuser,", "steamuser,", "*:*,", "0,", "1"]
 	return [
 		"root\\programs\\tacgame.progpack,",
 		os.environ.get("GT_IMAGE", "data\\common\\shared\\config\\tacgame_image.cfgpack") + ",",
@@ -265,8 +273,8 @@ def stop(_args):
 	pid, _, sink = file.read_text().partition(" ")
 	file.unlink()
 	if sys.platform == "win32":  # by its path: the menu ends when it starts a battle, and the battle has another id
-		own = "Get-Process starter_x64 -ErrorAction SilentlyContinue | Where-Object Path -eq $env:GTCTL_EXE | Stop-Process -Force"
-		exe = str(game_dir().resolve() / "starter_x64.exe")
+		own = "Get-Process starter_x64, starter -ErrorAction SilentlyContinue | Where-Object Path -eq $env:GTCTL_EXE | Stop-Process -Force"
+		exe = str(starter(game_dir().resolve()))
 		subprocess.run(["powershell", "-NoProfile", "-Command", own], env=dict(os.environ, GTCTL_EXE=exe), capture_output=True, check=False)
 		return 0
 	try:

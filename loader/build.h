@@ -1,7 +1,13 @@
-// Every address and offset of the engine lives in this file. It fits one build of the game.
+// Every address and offset of the 64-bit engine lives in this file, those of the 32-bit one in build32.h. Each fits one
+// build of the game.
 #pragma once
 
-#include <cstdint>
+#ifndef _WIN64
+	#include "build32.h"
+#else
+
+	#include <cstdint>
+	#include <cstring>
 
 namespace build
 {
@@ -35,6 +41,8 @@ namespace build
 	// base_shell: the one object manager of the process
 	inline constexpr uintptr_t objman_global = 0xd2458;
 
+	inline constexpr uintptr_t array_count = 0xc; // u32 after the pointer of every engine array
+
 	// i_objman
 	inline constexpr uintptr_t objman_vt_find      = 0x48;   // void* find( objman, const char* key[2] )
 	inline constexpr uintptr_t objman_objects      = 0xf0;   // void** values
@@ -62,7 +70,7 @@ namespace build
 		float       value; // -1 press, +1 release
 		uint32_t    lparam;
 		const char* device; // "keyboard", "mouse", "amouse"
-		uint64_t    zero;
+		uint64_t    zero = 0;
 	};
 	inline constexpr uint32_t  record_released  = 0x100000;
 	inline constexpr uintptr_t setinput_records = 0x18;   // input_record* in a "setinput" message
@@ -436,6 +444,7 @@ namespace build
 	inline constexpr uintptr_t gamecam_vt_to_map = 0x98;  // u8 to_map( gamecam ): 1 when the camera is so high, or low, that the game shows the map, or hides it
 	inline constexpr uintptr_t gamecam_vt_attach = 0x58;  // void attach( gamecam, unit* or null, 0 )
 	inline constexpr uintptr_t gamecam_move      = 0x190; // float[6] move and turn rates from the camera keys
+	inline constexpr size_t    gamecam_move_size = 6 * sizeof( float );
 	inline constexpr uintptr_t gamecam_yaw       = 0x1f0; // float rad, 0 looks along +z, pi/2 along +x
 	inline constexpr uintptr_t gamecam_pitch     = 0x1f4; // float rad, positive looks down
 	inline constexpr uintptr_t gamecam_position  = 0x200; // float[3]
@@ -458,15 +467,47 @@ namespace build
 	inline constexpr uintptr_t font_vt_matrix  = 0x78;   // float* matrix( font ): pixels to view, [0] = 2 / width, [5] = -2 / height
 	inline constexpr uintptr_t font_vt_align   = 0x98;   // void align( font, u32 )
 	inline constexpr char      font_face[]     = "head"; // the face of the battle clock
-	inline constexpr uintptr_t lines_vt_fill   = 0x40;   // void fill( lines, u32 argb ): the colour of polygons
-	inline constexpr uintptr_t lines_vt_shape  = 0x68;   // void shape( lines, float points[][4], u32 count ): a filled convex polygon
-	inline constexpr uintptr_t lines_vt_begin  = 0x18;   // void begin( lines, u32 kind, u32 argb, float width )
-	inline constexpr uintptr_t lines_vt_matrix = 0x78;   // void matrix( lines, float* )
-	inline constexpr uintptr_t lines_vt_end    = 0x98;   // void end( lines, 0 )
-	inline constexpr uintptr_t lines_vt_line   = 0xb0;   // void line( lines, float a[4], float b[4] )
+	struct face
+	{
+		const char* name;
+		float       height, below; // pixels; the face serves text sizes below this one
+	};
+	inline constexpr face      font_faces[]    = { { "micro", 15, 17 }, { "regular", 25, 1e9f } };
+	inline constexpr uintptr_t lines_vt_fill   = 0x40; // void fill( lines, u32 argb ): the colour of polygons
+	inline constexpr uintptr_t lines_vt_shape  = 0x68; // void shape( lines, float points[][4], u32 count ): a filled convex polygon
+	inline constexpr uintptr_t lines_vt_begin  = 0x18; // void begin( lines, u32 kind, u32 argb, float width )
+	inline constexpr uintptr_t lines_vt_matrix = 0x78; // void matrix( lines, float* )
+	inline constexpr uintptr_t lines_vt_end    = 0x98; // void end( lines, 0 )
+	inline constexpr uintptr_t lines_vt_line   = 0xb0; // void line( lines, float a[4], float b[4] )
 
 	// i_landbase
 	inline constexpr uintptr_t landbase_vt_range  = 0x40; // float range( landbase )
 	inline constexpr uintptr_t landbase_vt_height = 0xb0; // float height( landbase, float point[4] )
 	inline constexpr uintptr_t landbase_vt_ray    = 0xb8; // bool ray( landbase, float point[4] in and out, float dir[4], float range, 0 )
+} // namespace build
+
+#endif
+
+namespace build
+{
+	// The field at an offset of an engine object.
+	template <typename T>
+	T& at( void* base, uintptr_t offset )
+	{
+#ifndef _WIN64
+		if ( offset >= none )
+		{
+			thread_local char nothing[64];
+			return *( T* )memset( nothing, 0, sizeof nothing );
+		}
+#endif
+		return *( T* )( ( char* )base + offset );
+	}
+
+	// A virtual function of an engine object.
+	template <typename F>
+	F slot( void* object, uintptr_t offset )
+	{
+		return ( F )at<void*>( at<void*>( object, 0 ), offset );
+	}
 } // namespace build

@@ -13,8 +13,23 @@ extern "C"
 
 #define GTM_API_VERSION 4
 
-	// An engine message handler. message + 0x08 is its name, message + 0x10 the time step of "tick" and "ctrl_tick".
+	// An engine message handler. The message begins with two pointers, the second one its name.
 	typedef void ( *gtm_message_fn )( void* object, void* message, void* user );
+
+	// The seconds of game time that a "tick" message is for.
+	static inline float gtm_message_seconds( const void* message )
+	{
+		return *( const float* )( ( const char* )message + 2 * sizeof( void* ) );
+	}
+
+// Before the name of a function that hook_vtable puts into the engine, and in the type of one that a mod calls there.
+// The 32-bit engine (Steel Armor) passes the object in a register, and the function removes its own arguments: it needs
+// the exact number of them.
+#ifdef _WIN64
+	#define GTM_METHOD
+#else
+	#define GTM_METHOD __thiscall
+#endif
 
 	// A console command. Write the answer into reply (a C string of at most reply_size bytes).
 	typedef void ( *gtm_command_fn )( const char* args, char* reply, size_t reply_size, void* user );
@@ -237,6 +252,7 @@ extern "C"
 		void ( *log )( const char* fmt, ... );
 
 		// Base address of a loaded engine library ("adv_physic" or "adv_physic.codelib"), or NULL.
+		// Steel Armor has other libraries: its units are in "basic_physic".
 		void* ( *module )( const char* name );
 
 		// The engine object "cls:instance" ("i_select", "select"), or NULL while it does not exist.
@@ -264,7 +280,7 @@ extern "C"
 		// Points the "call rel32" instruction at site to target. Returns the function it called before, or NULL.
 		void* ( *hook_call )( void* site, void* target );
 
-		// Replaces the vtable slot at offset. Returns the old function, or NULL.
+		// Replaces the vtable slot at offset. Returns the old function, or NULL. Both are GTM_METHOD functions.
 		void* ( *hook_vtable )( void* vtable, size_t offset, void* target );
 
 		// Mouse movement in counts since the last call.

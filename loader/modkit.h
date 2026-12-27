@@ -7,6 +7,13 @@
 #include <cstddef>
 #include <cstdint>
 
+// how the engine calls its own functions: 32-bit code keeps the object in ecx
+#ifdef _WIN64
+	#define ENGINE
+#else
+	#define ENGINE __thiscall
+#endif
+
 namespace mk
 {
 	// main.cpp
@@ -28,6 +35,7 @@ namespace mk
 	bool        engine_ready(); // the object manager exists and the build fits
 	void*       objman();
 	void*       module( const char* name );
+	char*       units_library(); // the library with the vehicles and the soldiers
 	void*       find( const char* cls, const char* inst );
 	int         on_message( const char* cls, const char* inst, const char* message, int when, gtm_message_fn fn, void* user );
 	void        hooks_refresh();
@@ -111,6 +119,7 @@ namespace mk
 	int         soldier_throw( const float target[3] );
 	int         soldier_mount( void* soldier, void* vehicle, int place );
 	int         soldier_dismount( void* soldier );
+	void        camera_poll();
 	void        camera_set( const float position[3], float yaw, float pitch );
 	int         camera_get( float position[3], float forward[3] );
 	int         ground_hit( const float origin[3], const float direction[3], float out[3] );

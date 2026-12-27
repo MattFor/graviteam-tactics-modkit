@@ -47,11 +47,13 @@ jobs:
       - name: Install MinGW-w64
         run: |
           sudo apt-get update
-          sudo apt-get install -y g++-mingw-w64-x86-64
+          sudo apt-get install -y g++-mingw-w64-x86-64 g++-mingw-w64-i686
       - name: Build
         run: |
-          cmake --preset mingw -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
-          cmake --build --preset mingw
+          for preset in mingw mingw32; do
+            cmake --preset $preset -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
+            cmake --build --preset $preset
+          done
       - name: Test the tools
         # The battle test (tests/loader) needs the game, so it runs on a developer's machine only.
         run: python3 -m unittest discover -s tests
@@ -65,18 +67,19 @@ jobs:
       - name: Install MinGW-w64
         run: |
           sudo apt-get update
-          sudo apt-get install -y g++-mingw-w64-x86-64
+          sudo apt-get install -y g++-mingw-w64-x86-64 g++-mingw-w64-i686
       - name: Build
         run: |
-          cmake --preset mingw
-          cmake --build --preset mingw
+          for preset in mingw mingw32; do cmake --preset $preset && cmake --build --preset $preset; done
       - name: Zip
-        # The zip unpacks into the game folder as it is.
+        # Each zip unpacks into its game folder as it is. A 32-bit game cannot start with a 64-bit loader beside it.
         run: |
           cmake --install build --prefix dist --strip
-          cd dist && zip -r ../graviteam-tactics-modkit.zip .
+          cmake --install build32 --prefix dist32 --strip
+          (cd dist && zip -r ../graviteam-tactics-modkit.zip .)
+          (cd dist32 && zip -r ../graviteam-tactics-modkit-steel-armor.zip .)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: package
-          path: graviteam-tactics-modkit.zip
+          path: graviteam-tactics-modkit*.zip
           if-no-files-found: error

@@ -4,9 +4,9 @@
 [![Release](https://img.shields.io/github/v/release/MattFor/graviteam-tactics-modkit)](https://github.com/MattFor/graviteam-tactics-modkit/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Mod loader, mod API and tools for Graviteam Tactics: Tunisia 1943 and Mius-Front.
+Mod loader, mod API and tools for Graviteam Tactics: Tunisia 1943, Mius-Front and Steel Armor: Blaze of War.
 
-![Four views of the modkit: the start of a mod in C++, a Sherman that fires because of a console call, the log of the loader and the console, and the ammunition table of the game printed by gtdata](docs/images/showcase.png)
+![Four views of the modkit: a mod in C++, a Sherman that fires on a console call, the log of the loader, and the ammunition table printed by gtdata](docs/images/showcase.png)
 
 ## Features
 
@@ -14,15 +14,13 @@ Mod loader, mod API and tools for Graviteam Tactics: Tunisia 1943 and Mius-Front
 - The options of all mods, with their keys, are in one menu in the game. `Insert` opens it.
 - A mod that crashes is switched off, and the game goes on.
 - The mod API is one C header: engine messages, keys, vehicles, aircraft, soldiers, sights, damage, camera, drawing.
-- On Linux it prevents a deadlock of Wine at the start.
-- A console reads and writes memory, calls engine functions and presses keys in the running game, from a shell.
-- `gtctl` plays a battle on a hidden display, sends commands and takes screenshots.
+- `gtctl` plays a battle on a hidden display and takes screenshots. Its console reads memory, calls engine functions
+  and presses keys.
 - `gtdata` unpacks the game's packs and prints its configs. `gtre` decompiles its libraries with Ghidra.
 
 ## Requirements
 
-- Graviteam Tactics: Tunisia 1943 or Mius-Front from Steam. Tested on Windows 11 and on Linux
-  with Proton.
+- One of the three games from Steam, on Windows 11 or on Linux with Proton.
 - The game build in [docs/engine.md](docs/engine.md#game-builds). On another build the loader turns itself off and
   says so in `modkit/modkit.log`.
 
@@ -37,10 +35,12 @@ unzip graviteam-tactics-modkit.zip
 
 On Windows, extract the zip into the game folder.
 
-On Linux, set the Steam launch options to `WINEDLLOVERRIDES="dinput8,dbghelp=n,b" %command%` for the first start.
-The loader saves this setting. Then clear them.
+Steel Armor needs the zips with `-steel-armor` in the name, for the modkit and for each mod. It is tested on Linux only.
 
-A mod goes in `modkit/mods`. The loader makes that folder at the first start.
+On Linux, set the Steam launch options to `WINEDLLOVERRIDES="dinput8,dbghelp,x3daudio1_7=n,b" %command%` for the
+first start. The loader saves this setting. Then clear them.
+
+A mod goes in `modkit/mods`, which the loader makes.
 The co-op mod gtmf-coop has its own `dinput8.dll`: install only one of the two.
 
 A mod has all the rights of the user who starts the game. Install only trusted mods.
@@ -65,7 +65,7 @@ Then try it in a battle that runs without a window (Linux):
 
 ```sh
 tools/gtctl run                    # start the last saved battle, hidden and silent
-tools/gtctl cmd help               # all commands, with those that mods added
+tools/gtctl cmd help               # all commands
 tools/gtctl cmd objects i_techn    # list the vehicles
 tools/gtctl shot battle.png        # screenshot
 tools/gtctl stop
@@ -75,7 +75,7 @@ More: [writing a mod](docs/writing-a-mod.md), [the console](docs/console.md), [t
 
 ## Building
 
-It needs CMake and MinGW-w64.
+With CMake and MinGW-w64. For Steel Armor: preset `mingw32`, folder `build32`.
 
 ```sh
 cmake --preset mingw && cmake --build --preset mingw
@@ -84,7 +84,7 @@ cmake --install build --prefix "$(tools/gtctl path)"    # into the game folder
 
 ## Removal
 
-Delete `dinput8.dll`, `dbghelp.dll` and the `modkit` folder from the game folder.
+Delete `dinput8.dll`, `dbghelp.dll` (Steel Armor: `x3daudio1_7.dll`) and the `modkit` folder from the game folder.
 
 ## License
 

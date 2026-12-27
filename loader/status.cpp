@@ -1,5 +1,6 @@
 // What a hit did to a vehicle, what its ammunition is called, and the ways to undo or prevent both.
 #include "build.h"
+#include "inner.h"
 #include "modkit.h"
 
 #include <algorithm>
@@ -8,20 +9,13 @@
 #include <iterator>
 #include <vector>
 
+using build::at;
+using build::slot;
+
+using namespace status;
+
 namespace
 {
-	template <typename T>
-	T& at( void* base, uintptr_t offset )
-	{
-		return *( T* )( ( char* )base + offset );
-	}
-
-	template <typename F>
-	F slot( void* object, uintptr_t offset )
-	{
-		return ( F )at<void*>( at<void*>( object, 0 ), offset );
-	}
-
 	bool is_vehicle( void* v )
 	{
 		return mk::vehicle_of( v ) == v && v;
@@ -29,15 +23,15 @@ namespace
 
 	bool is_human( void* h )
 	{
-		return h && slot<char ( * )( void* )>( h, build::unit_vt_is_human )( h );
+		return h && slot<char( ENGINE* )( void* )>( h, build::unit_vt_is_human )( h );
 	}
 
-	// Calls fn( element ) for an engine array: the count follows the pointer at +0xc.
+	// Calls fn( element ) for an engine array: the count follows the pointer.
 	template <typename F>
 	void each( void* owner, uintptr_t array, uintptr_t size, F fn )
 	{
 		char* first = at<char*>( owner, array );
-		for ( uint32_t i = 0; first && i < at<uint32_t>( owner, array + 0xc ); ++i )
+		for ( uint32_t i = 0; first && i < at<uint32_t>( owner, array + build::array_count ); ++i )
 		{
 			fn( first + i * size );
 		}
@@ -52,7 +46,7 @@ namespace
 		}
 		walk( at<void*>( node, 0x00 ), fn, depth + 1 );
 		each( node, build::parts_node_parts, build::part_size, fn );
-		walk( at<void*>( node, 0x10 ), fn, depth + 1 );
+		walk( at<void*>( node, 2 * sizeof( void* ) ), fn, depth + 1 );
 	}
 
 	// Calls fn( part ) for every part of the vehicle that a hit can break.
@@ -61,7 +55,7 @@ namespace
 	{
 		if ( void* head = at<void*>( v, build::techn_parts_map ) )
 		{
-			walk( at<void*>( head, 0x08 ), fn );
+			walk( at<void*>( head, sizeof( void* ) ), fn );
 		}
 	}
 
@@ -74,13 +68,6 @@ namespace
 	bool  all_safe;
 	int   all_safe_mod;
 	char* physic;
-	void ( *take_hits )( void* );
-	void ( *vehicle_blast )( void*, int, void*, int64_t, void* );
-	void ( *vehicle_wave )( void*, void*, uint32_t, float*, float );
-	void ( *vehicle_splinters )( void*, void*, uint64_t, float*, float, int, uint32_t );
-	void ( *human_blast )( void*, int, void*, int64_t, void* );
-	void ( *human_hit )( void*, void*, int, void*, int );
-	void ( *human_wave )( void*, float*, float, uint64_t );
 
 	int state; // GTM_SESSION and the others
 
@@ -88,37 +75,49 @@ namespace
 	{
 		return !( state & GTM_SESSION ) || ( state & GTM_CHEATS && !( state & GTM_GUEST ) );
 	}
+} // namespace
 
-	bool is_safe( void* unit )
+bool status::is_safe( void* unit )
+{
+	if ( state & GTM_GUEST )
 	{
-		if ( state & GTM_GUEST )
-		{
-			return true;
-		}
-		if ( !may_cheat() )
-		{
-			return false;
-		}
-		if ( all_safe && mk::unit_is_players( unit ) )
-		{
-			return true;
-		}
-		for ( auto& s : safe )
-		{
-			if ( s.unit == unit && !strcmp( s.name, mk::unit_name( unit ) ) )
-			{
-				return true;
-			}
-		}
+		return true;
+	}
+	if ( !may_cheat() )
+	{
 		return false;
 	}
-
-	bool man_is_safe( void* man )
+	if ( all_safe && mk::unit_is_players( unit ) )
 	{
-		int   seat;
-		void* v = slot<void* ( * )( void*, int* )>( man, build::unit_vt_vehicle )( man, &seat );
-		return is_safe( man ) || ( v && is_safe( v ) );
+		return true;
 	}
+	for ( auto& s : safe )
+	{
+		if ( s.unit == unit && !strcmp( s.name, mk::unit_name( unit ) ) )
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+bool status::man_is_safe( void* man )
+{
+	int   seat;
+	void* v = slot<void*( ENGINE* )( void*, int* )>( man, build::unit_vt_vehicle )( man, &seat );
+	return is_safe( man ) || ( v && is_safe( v ) );
+}
+
+namespace
+{
+#ifdef _WIN64
+	void ( *take_hits )( void* );
+	void ( *vehicle_blast )( void*, int, void*, int64_t, void* );
+	void ( *vehicle_wave )( void*, void*, uint32_t, float*, float );
+	void ( *vehicle_splinters )( void*, void*, uint64_t, float*, float, int, uint32_t );
+	void ( *human_blast )( void*, int, void*, int64_t, void* );
+	void ( *human_hit )( void*, void*, int, void*, int );
+	void ( *human_wave )( void*, float*, float, uint64_t );
 
 	void hits_guard( void* v )
 	{
@@ -179,7 +178,7 @@ namespace
 
 	bool guards()
 	{
-		char* library = ( char* )mk::module( "adv_physic" );
+		char* library = mk::units_library();
 		if ( !library || take_hits )
 		{
 			return library != nullptr;
@@ -199,25 +198,36 @@ namespace
 		return true;
 	}
 
-	void put_out( void* v )
+	float wheel_level( char* wheel )
 	{
-		void* effects = at<void*>( physic, build::effects );
-		if ( !at<uint8_t>( v, build::techn_burns ) && !at<uint32_t>( v, build::techn_fire_groups ) )
-		{
-			return;
-		}
-		each( v, build::techn_flames, build::flame_size, [&]( char* flame ) {
-			if ( at<uint32_t>( flame, 4 ) != ~0u )
-			{
-				slot<void ( * )( void*, uint32_t )>( effects, build::effects_vt_stop )( effects, at<uint32_t>( flame, 4 ) );
-				at<uint32_t>( flame, 4 )   = ~0u;
-				at<uint8_t>( flame, 0x10 ) = 0;
-			}
+		return at<float>( wheel, build::wheel_damage );
+	}
+
+	void hurt_wheel( void*, char* wheel, float damage )
+	{
+		float& mine = at<float>( wheel, build::wheel_damage );
+		at<float>( wheel, build::wheel_spring ) *= ( 1 + 2 * mine ) / ( 1 + 2 * damage );
+		at<uint8_t>( wheel, build::wheel_off ) = damage >= 1;
+		mine                                   = damage;
+	}
+
+	float track_level( char* track )
+	{
+		return at<uint8_t>( track, build::track_off );
+	}
+
+	void set_track( void*, char* track, bool off )
+	{
+		at<uint8_t>( track, build::track_off ) = off || at<uint8_t>( track, build::track_off );
+	}
+
+	// shortcut: a turret drive that was hit turns, but stays slow; keep its first speeds when that matters
+	void repair_heads( void* v )
+	{
+		each( v, build::techn_heads, build::head_size, []( char* head ) {
+			at<uint32_t>( head, build::head_recoil ) = 0;
+			at<uint8_t>( head, build::head_broken )  = 0;
 		} );
-		at<float>( v, build::techn_fire_time )      = 0;
-		at<uint8_t>( v, build::techn_burns )        = 0;
-		at<uint32_t>( v, build::techn_fire_groups ) = 0;
-		( ( void ( * )( void* ) )( physic + build::techn_fire_end ) )( v );
 	}
 
 	void repair_wheels( void* v )
@@ -248,6 +258,35 @@ namespace
 		} );
 		at<uint8_t>( v, build::techn_lost_wheel ) = 0;
 	}
+#endif
+
+	void put_out( void* v )
+	{
+		void* effects = at<void*>( physic, build::effects );
+#ifdef _WIN64
+		if ( !at<uint8_t>( v, build::techn_burns ) && !at<uint32_t>( v, build::techn_fire_groups ) )
+		{
+			return;
+		}
+#endif
+		each( v, build::techn_flames, build::flame_size, [&]( char* flame ) {
+			if ( at<uint32_t>( flame, 4 ) != ~0u )
+			{
+				slot<void( ENGINE* )( void*, uint32_t )>( effects, build::effects_vt_stop )( effects, at<uint32_t>( flame, 4 ) );
+				at<uint32_t>( flame, 4 )   = ~0u;
+				at<uint8_t>( flame, 0x10 ) = 0;
+			}
+		} );
+		at<float>( v, build::techn_fire_time )      = 0;
+		at<uint8_t>( v, build::techn_burns )        = 0;
+		at<uint32_t>( v, build::techn_fire_groups ) = 0;
+#ifdef _WIN64
+		( ( void ( * )( void* ) )( physic + build::techn_fire_end ) )( v );
+#else
+		at<uint8_t>( v, build::techn_cook_off )       = 0;
+		at<uint8_t>( v, build::techn_fuel_holes + 4 ) = 0;
+#endif
+	}
 
 	// Calls fn( value, most ) for each number that damage changes, always in the same order.
 	template <typename F>
@@ -255,17 +294,31 @@ namespace
 	{
 		auto flag  = [&]( void* base, uintptr_t offset ) { uint8_t& b = at<uint8_t>( base, offset ); float x = b; fn( x, 255.0f ); b = ( uint8_t )x; };
 		auto count = [&]( void* base, uintptr_t offset ) { uint32_t& n = at<uint32_t>( base, offset ); float x = ( float )n; fn( x, 255.0f ); n = ( uint32_t )x; };
+#ifdef _WIN64
 		each_part( v, [&]( char* part ) {
 			fn( at<float>( part, build::part_level ), 1.0f );
 			flag( part, build::part_broken );
 		} );
+#else
+		// a part has no level here: a hit on it changes one of these
+		fn( at<float>( v, build::techn_battery ), 60.0f );
+		flag( v, build::techn_fire_control );
+		count( v, build::techn_fuel_holes );
+		each_sight( v, [&]( float& damage ) { fn( damage, 1.0f ); } );
+#endif
 		fn( at<float>( v, build::techn_engine_damage ), 2.0f );
 		for ( uintptr_t i = 0; i < 3; ++i )
 		{
 			flag( v, build::techn_engine_broken + i );
 		}
 		each( v, build::techn_heads, build::head_size, [&]( char* head ) {
+#ifdef _WIN64
 			count( head, build::head_recoil );
+#else
+			flag( head, build::head_recoil );
+			flag( head, build::head_stabilised );
+			flag( head, build::head_stabilised + 1 );
+#endif
 			flag( head, build::head_broken );
 		} );
 		each( v, build::techn_weapons, build::techn_weapon_size, [&]( char* weapon ) { flag( weapon, build::weapon_broken ); } );
@@ -276,15 +329,15 @@ namespace
 	const char* game_text( const char* key, uint32_t index )
 	{
 		void*       manager = mk::objman();
-		void*       texts   = key ? slot<void* ( * )( void* )>( manager, build::objman_vt_texts )( manager ) : nullptr;
-		const char* text    = texts ? slot<const char* ( * )( void*, const char*, uint32_t, int )>( texts, build::texts_vt_get )( texts, key, index, 0 ) : nullptr;
+		void*       texts   = key ? slot<void*( ENGINE* )( void* )>( manager, build::objman_vt_texts )( manager ) : nullptr;
+		const char* text    = texts ? slot<const char*( ENGINE* )( void*, const char*, uint32_t, int )>( texts, build::texts_vt_get )( texts, key, index, 0 ) : nullptr;
 		return text ? text : "";
 	}
 } // namespace
 
 int mk::vehicle_shell_info( void* v, int index, gtm_shell_info* out )
 {
-	if ( !is_vehicle( v ) || index < 0 || ( uint32_t )index >= at<uint32_t>( v, build::techn_shells + 0xc ) )
+	if ( !is_vehicle( v ) || index < 0 || ( uint32_t )index >= at<uint32_t>( v, build::techn_shells + build::array_count ) )
 	{
 		return -1;
 	}
@@ -305,7 +358,7 @@ float mk::vehicle_fuel( void* v )
 
 int mk::vehicle_damage( void* v, float* out, int count )
 {
-	physic = ( char* )module( "adv_physic" );
+	physic = units_library();
 	if ( !is_vehicle( v ) || !physic )
 	{
 		return -1;
@@ -350,7 +403,7 @@ int mk::vehicle_damage( void* v, float* out, int count )
 	bool tracked = at<uint32_t>( v, build::techn_track_count ) != 0;
 	each( v, build::techn_wheels, build::wheel_size, [&]( char* wheel ) {
 		bool  carries = at<void*>( wheel, build::wheel_track ) != nullptr;
-		float damage  = at<uint8_t>( wheel, build::wheel_off ) ? 1 : at<float>( wheel, build::wheel_damage );
+		float damage  = at<uint8_t>( wheel, build::wheel_off ) ? 1 : wheel_level( wheel );
 		// a hurt wheel of a track still rolls: only a lost track is broken
 		worse( !carries ? GTM_WHEELS : at<float>( wheel, build::wheel_side ) > 0 ? GTM_RIGHT_TRACK
 		                                                                         : GTM_LEFT_TRACK,
@@ -360,7 +413,7 @@ int mk::vehicle_damage( void* v, float* out, int count )
 		void** wheels = at<void**>( track, build::track_wheels );
 		if ( wheels && wheels[0] )
 		{
-			worse( at<float>( wheels[0], build::wheel_side ) > 0 ? GTM_RIGHT_TRACK : GTM_LEFT_TRACK, at<uint8_t>( track, build::track_off ) );
+			worse( at<float>( wheels[0], build::wheel_side ) > 0 ? GTM_RIGHT_TRACK : GTM_LEFT_TRACK, track_level( track ) );
 		}
 	} );
 	if ( tracked && level[GTM_WHEELS] == 0 )
@@ -368,14 +421,19 @@ int mk::vehicle_damage( void* v, float* out, int count )
 		level[GTM_WHEELS] = -1; // return rollers
 	}
 	uint32_t main = at<uint32_t>( v, build::techn_main_weapon );
-	if ( main < at<uint32_t>( v, build::techn_weapons + 0xc ) )
+	if ( main < at<uint32_t>( v, build::techn_weapons + build::array_count ) )
 	{
 		worse( GTM_BARREL, at<uint8_t>( at<char*>( v, build::techn_weapons ) + main * build::techn_weapon_size, build::weapon_broken ) );
 	}
 	each( v, build::techn_heads, build::head_size, [&]( char* head ) {
 		worse( GTM_TURRET_DRIVE, at<uint8_t>( head, build::head_broken ) );
+#ifdef _WIN64
 		worse( GTM_BARREL, ( float )at<uint32_t>( head, build::head_recoil ) / 2 );
+#endif
 	} );
+#ifndef _WIN64
+	more_damage( v, level );
+#endif
 	level[GTM_FIRE] = at<uint8_t>( v, build::techn_burns ) || at<uint32_t>( v, build::techn_fire_groups ) ? 1.0f : 0.0f;
 	std::copy_n( level, std::clamp( count, 0, ( int )GTM_PARTS ), out );
 	return 0;
@@ -457,7 +515,7 @@ int mk::unit_damage_get( void* unit, uint8_t* out, int size )
 		++used;
 	};
 	each_damage( unit, put );
-	each( unit, build::techn_wheels, build::wheel_size, [&]( char* wheel ) { put( at<float>( wheel, build::wheel_damage ), 1 ); } );
+	each( unit, build::techn_wheels, build::wheel_size, [&]( char* wheel ) { put( wheel_level( wheel ), 1 ); } );
 	each( unit, build::techn_tracks, build::track_size, [&]( char* track ) { put( at<uint8_t>( track, build::track_off ), 255 ); } );
 	put( ( float )( at<uint32_t>( unit, build::techn_fire_groups ) & 0xff ), 255 );
 	return used <= size ? used : -1;
@@ -465,7 +523,7 @@ int mk::unit_damage_get( void* unit, uint8_t* out, int size )
 
 int mk::unit_damage_set( void* unit, const uint8_t* from, int size )
 {
-	physic = ( char* )module( "adv_physic" );
+	physic = units_library();
 	if ( !physic || size < 1 )
 	{
 		return -1;
@@ -491,20 +549,17 @@ int mk::unit_damage_set( void* unit, const uint8_t* from, int size )
 	auto next    = [&]() { return ( float )from[at_byte++] / 255; };
 	each_damage( unit, [&]( float& value, float most ) { value = next() * most; } );
 	each( unit, build::techn_wheels, build::wheel_size, [&]( char* wheel ) {
-		float  damage = next();
-		float& mine   = at<float>( wheel, build::wheel_damage );
+		float damage = next();
 		whole &= damage == 0;
-		if ( damage > mine + 0.005f )
+		if ( damage > wheel_level( wheel ) + 0.005f )
 		{
-			at<float>( wheel, build::wheel_spring ) *= ( 1 + 2 * mine ) / ( 1 + 2 * damage );
-			at<uint8_t>( wheel, build::wheel_off ) = damage >= 1;
-			mine                                   = damage;
+			hurt_wheel( unit, wheel, damage );
 		}
 	} );
 	each( unit, build::techn_tracks, build::track_size, [&]( char* track ) {
 		bool off = next() > 0;
 		whole &= !off;
-		at<uint8_t>( track, build::track_off ) = off || at<uint8_t>( track, build::track_off );
+		set_track( unit, track, off );
 	} );
 	if ( whole )
 	{
@@ -540,6 +595,9 @@ int mk::unit_refill( void* unit )
 		if ( left < stock )
 		{
 			at<uint32_t>( shell, build::shell_reserve ) += stock - left; // rounds in a ready rack would load faster
+#ifndef _WIN64
+			at<uint32_t>( shell, build::shell_in_reach ) += stock - left; // the engine adds the crates near it from time to time
+#endif
 		}
 	} );
 	if ( vehicle && at<double>( unit, build::techn_fuel + 8 ) > 0 )
@@ -552,7 +610,7 @@ int mk::unit_refill( void* unit )
 
 int mk::unit_repair( void* unit )
 {
-	physic = ( char* )module( "adv_physic" );
+	physic = units_library();
 	gtm_soldier_state man;
 	if ( !may_cheat() || !physic || !unit )
 	{
@@ -589,11 +647,7 @@ int mk::unit_repair( void* unit )
 	at<uint8_t>( unit, build::techn_fire_control )     = 0;
 	at<uint8_t>( unit, build::techn_given_up )         = 0;
 	at<const char*>( unit, build::techn_why_given_up ) = nullptr;
-	// shortcut: a turret drive that was hit turns, but stays slow; keep its first speeds when that matters
-	each( unit, build::techn_heads, build::head_size, []( char* head ) {
-		at<uint32_t>( head, build::head_recoil ) = 0;
-		at<uint8_t>( head, build::head_broken )  = 0;
-	} );
+	repair_heads( unit );
 	each( unit, build::techn_weapons, build::techn_weapon_size, []( char* weapon ) { at<uint8_t>( weapon, build::weapon_broken ) = 0; } );
 	gtm_place place;
 	for ( int i = 0; !vehicle_place( unit, i, &place ); ++i )
@@ -612,7 +666,7 @@ int mk::vehicle_reload( void* v )
 	{
 		return -1;
 	}
-	uint32_t types = at<uint32_t>( v, build::techn_shells + 0xc );
+	uint32_t types = at<uint32_t>( v, build::techn_shells + build::array_count );
 	each( v, build::techn_weapons, build::techn_weapon_size, [&]( char* weapon ) {
 		if ( at<uint32_t>( weapon, build::weapon_loaded ) < types )
 		{
@@ -621,10 +675,10 @@ int mk::vehicle_reload( void* v )
 		at<float>( weapon, build::weapon_fetch )  = std::min( at<float>( weapon, build::weapon_fetch ), 0.0f );
 		at<float>( weapon, build::weapon_reload ) = std::min( at<float>( weapon, build::weapon_reload ), 0.0f );
 		uint32_t index                            = at<uint32_t>( weapon, build::weapon_motion );
-		if ( index < at<uint32_t>( v, build::techn_motions + 0xc ) )
+		if ( index < at<uint32_t>( v, build::techn_motions + build::array_count ) )
 		{
 			char*    motion = at<char*>( v, build::techn_motions ) + index * build::motion_size;
-			uint32_t steps  = at<uint32_t>( motion, build::motion_steps + 0xc );
+			uint32_t steps  = at<uint32_t>( motion, build::motion_steps + build::array_count );
 			if ( steps && at<uint32_t>( motion, build::motion_shell ) < types )
 			{
 				float& time = at<float>( motion, build::motion_time );
@@ -642,9 +696,15 @@ int mk::soldier_eye( void* unit, float eye[3] )
 		return -1;
 	}
 	memcpy( eye, &at<float>( unit, build::unit_position ), 3 * sizeof *eye );
-	int   link = slot<int ( * )( void*, const char* )>( unit, build::human_vt_link )( unit, "head2" );
-	float m[16];
-	if ( link < 0 || !slot<bool ( * )( void*, uint32_t, float*, uint8_t, uint8_t )>( unit, build::human_vt_link_place )( unit, ( uint32_t )link, m, 1, 1 ) )
+	int                 link = slot<int( ENGINE* )( void*, const char* )>( unit, build::human_vt_link )( unit, "head2" );
+	alignas( 16 ) float m[16];
+#ifdef _WIN64
+	auto place = slot<bool ( * )( void*, uint32_t, float*, uint8_t, uint8_t )>( unit, build::human_vt_link_place );
+	if ( link < 0 || !place( unit, ( uint32_t )link, m, 1, 1 ) )
+#else
+	auto place = slot<bool( ENGINE* )( void*, uint32_t, float*, uint8_t, uint8_t, uint8_t )>( unit, build::human_vt_link_place );
+	if ( link < 0 || !place( unit, ( uint32_t )link, m, 1, 1, 0 ) )
+#endif
 	{
 		eye[1] += 1.6f;
 		return 0;

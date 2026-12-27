@@ -158,6 +158,7 @@ namespace
 		}
 		next = now + 100;
 		mk::hooks_refresh();
+		mk::camera_poll();
 		mk::console_poll();
 	}
 
@@ -187,10 +188,14 @@ namespace
 		// Wine prefers its own DLLs: this makes every later start of the game take the modkit's, without a launch option
 		if ( GetProcAddress( GetModuleHandleA( "ntdll.dll" ), "wine_get_version" ) )
 		{
+#ifdef _WIN64
 			for ( const char* dll : { "dinput8", "dbghelp" } )
 			{
 				RegSetKeyValueA( HKEY_CURRENT_USER, "Software\\Wine\\AppDefaults\\starter_x64.exe\\DllOverrides", dll, REG_SZ, "native,builtin", 15 );
 			}
+#else
+			RegSetKeyValueA( HKEY_CURRENT_USER, "Software\\Wine\\AppDefaults\\starter.exe\\DllOverrides", "x3daudio1_7", REG_SZ, "native,builtin", 15 );
+#endif
 		}
 
 		// base_main holds the message pump and can load after this DLL
@@ -261,7 +266,7 @@ void* mk::iat_patch( HMODULE mod, const char* dll, const char* fn, void* repl )
 			DWORD old;
 			VirtualProtect( &slots->u1.Function, sizeof( void* ), PAGE_READWRITE, &old );
 			void* original     = ( void* )slots->u1.Function;
-			slots->u1.Function = ( ULONGLONG )repl;
+			slots->u1.Function = ( uintptr_t )repl;
 			VirtualProtect( &slots->u1.Function, sizeof( void* ), old, &old );
 			return original;
 		}
@@ -269,6 +274,37 @@ void* mk::iat_patch( HMODULE mod, const char* dll, const char* fn, void* repl )
 	return nullptr;
 }
 
+#ifndef _WIN64
+// The 32-bit game has no dinput8.dll: there the stand-in is X3DAudio1_7.dll, which its sound library imports.
+static void* x3daudio( const char* name )
+{
+	static HMODULE system;
+	if ( !system )
+	{
+		char path[MAX_PATH];
+		GetSystemDirectoryA( path, sizeof path - 20 );
+		strcat( path, "\\X3DAudio1_7.dll" );
+		system = LoadLibraryA( path );
+	}
+	return system ? ( void* )GetProcAddress( system, name ) : nullptr;
+}
+
+extern "C" void X3DAudioInitialize( UINT32 speakers, float speed, BYTE* instance )
+{
+	if ( auto real = ( decltype( &X3DAudioInitialize ) )x3daudio( "X3DAudioInitialize" ) )
+	{
+		real( speakers, speed, instance );
+	}
+}
+
+extern "C" void X3DAudioCalculate( const BYTE* instance, const void* listener, const void* emitter, UINT32 flags, void* settings )
+{
+	if ( auto real = ( decltype( &X3DAudioCalculate ) )x3daudio( "X3DAudioCalculate" ) )
+	{
+		real( instance, listener, emitter, flags, settings );
+	}
+}
+#else
 extern "C" HRESULT WINAPI DirectInput8Create( HINSTANCE instance, DWORD version, const GUID& iid, void** out, void* outer )
 {
 	static HRESULT( WINAPI * real )( HINSTANCE, DWORD, const GUID&, void**, void* );
@@ -282,6 +318,7 @@ extern "C" HRESULT WINAPI DirectInput8Create( HINSTANCE instance, DWORD version,
 	}
 	return real ? real( instance, version, iid, out, outer ) : E_FAIL;
 }
+#endif
 
 BOOL WINAPI DllMain( HINSTANCE instance, DWORD reason, void* )
 {

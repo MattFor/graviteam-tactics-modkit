@@ -1,33 +1,17 @@
 // What the crew sees, where a shell goes, and what the player's side knows of the enemy.
 #include "build.h"
+#include "inner.h"
 #include "modkit.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstring>
 
+using build::at;
+using build::slot;
+
 namespace
 {
-	template <typename T>
-	T& at( void* base, uintptr_t offset )
-	{
-		return *( T* )( ( char* )base + offset );
-	}
-
-	template <typename F>
-	F slot( void* object, uintptr_t offset )
-	{
-		return ( F )at<void*>( at<void*>( object, 0 ), offset );
-	}
-
-	// The world matrix of a node of the model: right, up, forward and position, four floats each. Null for no node.
-	const float* matrix( uint32_t node )
-	{
-		char* physic = ( char* )mk::module( "adv_physic" );
-		void* nodes  = physic ? at<void*>( physic, build::model_nodes ) : nullptr;
-		return nodes && node != ~0u ? slot<const float* ( * )( void*, uint32_t )>( nodes, build::nodes_vt_matrix )( nodes, node ) : nullptr;
-	}
-
 	// The way of the shell in use, as the engine moves it: drag slows it along the bore, and it falls without drag.
 	struct flight
 	{
@@ -42,7 +26,7 @@ namespace
 				return false;
 			}
 			uint32_t     node = at<uint32_t>( weapon, build::weapon_fire_node );
-			const float* bore = matrix( node != ~0u ? node : at<uint32_t>( weapon, build::weapon_node ) );
+			const float* bore = inner::node_matrix( v, node != ~0u ? node : at<uint32_t>( weapon, build::weapon_node ) );
 			if ( !bore )
 			{
 				return false;
@@ -51,7 +35,7 @@ namespace
 			memcpy( forward, bore + 8, sizeof forward );
 			uint32_t charges = std::max( at<uint32_t>( shell, build::shell_def_charges ), 1u );
 			uint32_t charge  = std::min( at<uint32_t>( weapon, build::weapon_charge ), charges - 1 );
-			speed            = at<float>( shell, build::shell_def_speeds + charge * 4 ) * at<float>( at<void*>( weapon, build::weapon_def ), build::weapon_def_speed );
+			speed            = inner::muzzle_speed( at<void*>( weapon, build::weapon_def ), shell, charge );
 			drag             = std::max( at<float>( shell, build::shell_def_drag ), 1e-5f );
 			gravity          = fabsf( at<float>( shell, build::shell_def_drop ) );
 			void*  weather   = mk::find( "i_weatherman", "weatherman" );
@@ -79,17 +63,9 @@ namespace
 bool mk::ray( const float from[3], const float to[3], void* skip, float out[3], void** unit )
 {
 	alignas( 16 ) float line[8] = { from[0], from[1], from[2], 1, to[0], to[1], to[2], 1 };
-	build::ray_result   result  = {};
-	void*               coldet  = find( "i_coldet", "coldet" );
 	*unit                       = nullptr;
-	if ( !coldet || !slot<bool ( * )( void*, float*, build::ray_result*, uint32_t, void*, void* )>( coldet, build::coldet_vt_ray )( coldet, line, &result, 0, skip, nullptr ) )
-	{
-		memcpy( out, to, 3 * sizeof *out );
-		return false;
-	}
-	memcpy( out, result.point, 3 * sizeof *out );
-	*unit = result.type == 2 && result.body ? at<void*>( result.body, build::body_unit ) : nullptr;
-	return true;
+	memcpy( out, to, 3 * sizeof *out );
+	return inner::ray( line, skip, out, unit );
 }
 
 int mk::vehicle_sight( void* v, int index, gtm_sight* out )
@@ -107,16 +83,15 @@ int mk::vehicle_sight( void* v, int index, gtm_sight* out )
 	uint32_t in  = at<uint32_t>( seat, build::place_sight_group );
 	// the strongest sight of his group: a gunner has an open one beside his telescope
 	const float* view = nullptr;
-	if ( man && in < at<uint32_t>( v, build::techn_sight_groups + 0xc ) )
+	if ( man && in < at<uint32_t>( v, build::techn_sight_groups + build::array_count ) )
 	{
-		char*    group = at<char*>( v, build::techn_sight_groups ) + in * build::sight_group_size;
-		uint32_t first = at<uint32_t>( group, build::sight_group_first ), count = at<uint32_t>( group, build::sight_group_first + 4 );
-		for ( uint32_t i = first; i < first + count && i < at<uint32_t>( v, build::techn_sights + 0xc ); ++i )
+		uint32_t count;
+		char*    sight = inner::sights( v, in, &count );
+		for ( uint32_t i = 0; i < count; ++i, sight += build::sight_size )
 		{
-			char*        sight = at<char*>( v, build::techn_sights ) + i * build::sight_size;
-			void*        type  = slot<void* ( * )( void*, uint32_t )>( man, build::sightman_vt_type )( man, at<uint32_t>( sight, build::sight_type ) );
-			const float* look  = matrix( at<uint32_t>( sight, build::sight_camera ) );
-			float        fov   = type ? at<float>( type, build::sight_type_fov ) : 0;
+			void*        type = slot<void*( ENGINE* )( void*, uint32_t )>( man, build::sightman_vt_type )( man, at<uint32_t>( sight, build::sight_type ) );
+			const float* look = inner::node_matrix( v, at<uint32_t>( sight, build::sight_camera ) );
+			float        fov  = type ? at<float>( type, build::sight_type_fov ) : 0;
 			if ( look && fov > 0 && ( !view || fov < out->fov ) )
 			{
 				view      = look;
@@ -128,8 +103,8 @@ int mk::vehicle_sight( void* v, int index, gtm_sight* out )
 	}
 	out->name           = out->name ? out->name : "";
 	out->optical        = view && out->fov < 0.5f;
-	const float* chair  = matrix( at<uint32_t>( seat, build::place_node ) );
-	const float* hatch  = matrix( at<uint32_t>( seat, build::place_hatch_node ) );
+	const float* chair  = inner::node_matrix( v, at<uint32_t>( seat, build::place_node ) );
+	const float* hatch  = inner::node_matrix( v, at<uint32_t>( seat, build::place_hatch_node ) );
 	const float* middle = &at<float>( v, build::unit_matrix );
 	view                = view ? view : chair ? chair
 	                                          : middle;
@@ -196,15 +171,22 @@ int mk::unit_spotted( void* unit, float position[3] )
 	}
 	memcpy( position, &at<float>( unit, build::unit_position ), 3 * sizeof *position );
 	char* records = visman ? at<char*>( visman, build::visman_records ) : nullptr;
-	for ( uint32_t i = 0; records && i < at<uint32_t>( visman, build::visman_records + 0xc ); ++i )
+	for ( uint32_t i = 0; records && i < at<uint32_t>( visman, build::visman_records + build::array_count ); ++i )
 	{
 		char* record = records + i * build::record_size;
 		if ( at<void*>( record, build::record_unit ) != unit )
 		{
 			continue;
 		}
+#ifdef _WIN64
 		bool    all   = at<uint8_t>( visman, build::visman_show_all ) || at<uint8_t>( visman, build::visman_replay ) || at<uint8_t>( visman, build::visman_replay + 1 );
 		uint8_t level = at<uint8_t>( record, build::record_level );
+#else
+		bool    all   = at<uint8_t>( visman, build::visman_show_all ) || at<uint8_t>( visman, build::visman_replay );
+		uint8_t level = at<uint8_t>( record, build::record_visible ) ? 2 : at<float>( record, build::record_known ) > 0 ? 1
+		                                                         : at<float>( record, build::record_lost ) >= 0         ? 4
+		                                                                                                                : 0;
+#endif
 		if ( all || !at<uint8_t>( record, build::record_enemy ) || level == 2 || level == 3 )
 		{
 			return GTM_SEEN;
@@ -234,5 +216,5 @@ float mk::ground_height( float x, float z )
 {
 	void* land     = find( "i_landbase", "landbase" );
 	float point[4] = { x, 0, z, 1 };
-	return land ? slot<float ( * )( void*, float* )>( land, build::landbase_vt_height )( land, point ) : 0;
+	return land ? slot<float( ENGINE* )( void*, float* )>( land, build::landbase_vt_height )( land, point ) : 0;
 }

@@ -9,6 +9,30 @@
 
 // Calls fn with up to eight arguments. The first four go in both register sets, so a float fits any of them.
 extern "C" uint64_t mk_call( void* fn, const uint64_t* ints, const float* floats );
+#ifndef _WIN64
+// The first argument goes in ecx, as the object, and the seven others on the stack. The callee may remove them or not.
+__asm__(
+		".intel_syntax noprefix\n"
+		".globl _mk_call\n"
+		"_mk_call:\n"
+		"	push ebp\n"
+		"	mov ebp, esp\n"
+		"	mov edx, [ebp+12]\n"
+		"	push [edx+56]\n"
+		"	push [edx+48]\n"
+		"	push [edx+40]\n"
+		"	push [edx+32]\n"
+		"	push [edx+24]\n"
+		"	push [edx+16]\n"
+		"	push [edx+8]\n"
+		"	mov ecx, [edx]\n"
+		"	call [ebp+8]\n"
+		"	mov esp, ebp\n"
+		"	pop ebp\n"
+		"	ret\n"
+		".att_syntax\n"
+);
+#else
 __asm__(
 		".intel_syntax noprefix\n"
 		".globl mk_call\n"
@@ -40,6 +64,9 @@ __asm__(
 		"	ret\n"
 		".att_syntax\n"
 );
+#endif
+
+using build::at;
 
 namespace
 {
@@ -57,12 +84,6 @@ namespace
 	char      answer[1 << 16];
 	char      scratch[8][256]; // $0..$7: buffers for out parameters
 	uintptr_t last_result;     // %: what the last call returned
-
-	template <typename T>
-	T& at( void* base, uintptr_t offset )
-	{
-		return *( T* )( ( char* )base + offset );
-	}
 
 	struct writer
 	{
@@ -423,7 +444,7 @@ namespace
 			}
 			else if ( !strncmp( arg, "s:", 2 ) )
 			{
-				ints[n] = ( uint64_t )( arg + 2 );
+				ints[n] = ( uintptr_t )( arg + 2 );
 			}
 			else
 			{
@@ -589,8 +610,8 @@ namespace
 		for ( uint32_t i = 0; i < at<uint32_t>( ( void* )a, build::object_link_count ); ++i )
 		{
 			char*  link = links + i * build::link_size;
-			void** slot = at<void**>( link, 0x10 );
-			w( "+0x%zx %s:%s 0x%zx\n", ( size_t )( ( char* )slot - ( char* )a ), at<const char*>( link, 0 ), at<const char*>( link, 8 ), mk::readable( slot, 8 ) ? ( size_t )*slot : 0 );
+			void** slot = at<void**>( link, 2 * sizeof( void* ) );
+			w( "+0x%zx %s:%s 0x%zx\n", ( size_t )( ( char* )slot - ( char* )a ), at<const char*>( link, 0 ), at<const char*>( link, sizeof( void* ) ), mk::readable( slot, sizeof *slot ) ? ( size_t )*slot : 0 );
 		}
 	}
 
