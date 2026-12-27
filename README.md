@@ -6,7 +6,7 @@
 
 Mod loader, mod API and tools for Graviteam Tactics: Tunisia 1943, Mius-Front and Steel Armor: Blaze of War.
 
-![Four views of the modkit: a mod in C++, the mods in one battle, the log of the loader, and the ammunition table printed by gtdata](docs/images/showcase.png)
+![Four views of the modkit: a mod in C++, the mods in one battle, the log of the loader, and a table printed by gtdata](docs/images/showcase.png)
 
 ## Features
 
@@ -47,10 +47,11 @@ A mod has all the rights of the user who starts the game. Install only trusted m
 
 ### Mods
 
-- [Direct Control](https://github.com/MattFor/graviteam-tactics-direct-control): take over any vehicle, gun or soldier.
-- [Minimap](https://github.com/MattFor/graviteam-tactics-minimap): the battle from above in a corner.
-- [Cheat Menu](https://github.com/MattFor/graviteam-tactics-cheat-menu): no damage, endless ammunition, repairs.
-- [Multiplayer](https://github.com/MattFor/graviteam-tactics-multiplayer): battles over the internet.
+- [Direct Control](https://github.com/MattFor/graviteam-tactics-direct-control): steer any vehicle or soldier.
+- [Minimap](https://github.com/MattFor/graviteam-tactics-minimap): a small map of the battle.
+- [Cheat Menu](https://github.com/MattFor/graviteam-tactics-cheat-menu): no damage, endless ammunition.
+- [Performance](https://github.com/MattFor/graviteam-tactics-performance): more pictures per second.
+- [Multiplayer](https://github.com/MattFor/graviteam-tactics-multiplayer): online battles.
 
 ## Usage
 
