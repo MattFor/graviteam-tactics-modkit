@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.4.1] - 16:11 CET 27-12-2026
+
+### Fixed
+
+- The loader works with the 27 December 2026 update of Graviteam Tactics: Tunisia 1943 and Mius-Front. The 18 December
+  2026 build still works.
+
 ## [1.4.0] - 02:07 CET 27-12-2026
 
 ### Added
@@ -126,6 +133,7 @@
 - `gtctl`: play a battle without a window, send console commands, take screenshots.
 - `gtdata` and `gtre`: read the game's packs and configs, decompile its libraries.
 
+[1.4.1]: https://github.com/MattFor/graviteam-tactics-modkit/releases/tag/v1.4.1
 [1.4.0]: https://github.com/MattFor/graviteam-tactics-modkit/releases/tag/v1.4.0
 [1.3.1]: https://github.com/MattFor/graviteam-tactics-modkit/releases/tag/v1.3.1
 [1.3.0]: https://github.com/MattFor/graviteam-tactics-modkit/releases/tag/v1.3.0
