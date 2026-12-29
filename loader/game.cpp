@@ -119,7 +119,7 @@ namespace
 
 	bool is_vehicle( void* v )
 	{
-		return v && mk::readable( v, build::techn_size ) && slot<char( ENGINE* )( void* )>( v, build::unit_vt_is_techn )( v );
+		return v && mk::readable( v, build::unit_side + 4 ) && slot<char( ENGINE* )( void* )>( v, build::unit_vt_is_techn )( v );
 	}
 
 	// The level way to the aim point, or ahead without one.
@@ -294,7 +294,7 @@ namespace
 	uint32_t shell_in_use( void* owner, void* gun, uintptr_t shells = build::techn_shells )
 	{
 		uint32_t types = at<uint32_t>( owner, shells + build::array_count );
-		for ( uintptr_t field : { build::weapon_loaded, build::weapon_loading, build::weapon_requested, build::weapon_last } )
+		for ( uintptr_t field : std::initializer_list<uintptr_t>{ build::weapon_loaded, build::weapon_loading, build::weapon_requested, build::weapon_last } )
 		{
 			if ( at<uint32_t>( gun, field ) < types )
 			{
@@ -960,12 +960,6 @@ namespace
 		}
 	}
 
-	template <size_t n>
-	void* hook_calls( const uintptr_t ( &sites )[n], void* target )
-	{
-		return inner::hook_sites( sites, n, target );
-	}
-
 	// A mission script speeds a calm time up for the commander. Nobody can drive at ten times the speed.
 	uint8_t ENGINE pace_guard( void* face, int mode )
 	{
@@ -1007,7 +1001,7 @@ namespace
 			return false;
 		}
 		// first the hook that says whether all are in place: a second try must not hook the hooks
-		ai_drive = ( inner::step_fn )hook_calls( build::techn_drive_calls, ( void* )drive );
+		ai_drive = ( inner::step_fn )inner::hook_calls( build::techn_drive_calls, ( void* )drive );
 		if ( !ai_drive )
 		{
 			mk::log( "cannot hook the vehicle step: the AI keeps them" );
@@ -1020,21 +1014,26 @@ namespace
 #ifndef _WIN64
 		status::guards();
 #endif
-		void* vtable = physic + build::techn_vtable;
+		void* vtable = build::address( physic, build::techn_vtable );
+		void* humans = build::address( physic, build::human_vtable );
 		ai_aim       = ( aim_fn )mk::hook_vtable( vtable, build::techn_vt_aim, ( void* )aim_guard );
 		ai_fire      = ( fire_fn )mk::hook_vtable( vtable, build::techn_vt_fire, ( void* )fire_guard );
 		ai_hatch     = ( hatch_fn )mk::hook_vtable( vtable, build::techn_vt_hatch, ( void* )hatch_guard );
-		ai_leave     = ( leave_fn )mk::hook_vtable( physic + build::human_vtable, build::human_vt_leave, ( void* )leave_guard );
+		ai_leave     = ( leave_fn )mk::hook_vtable( humans, build::human_vt_leave, ( void* )leave_guard );
 #ifndef _WIN64
-		is_player = ( uint8_t( ENGINE* )( void* ) )mk::hook_vtable( physic + build::human_vtable, build::human_vt_is_player, ( void* )player_guard );
+		is_player = ( uint8_t( ENGINE* )( void* ) )mk::hook_vtable( humans, build::human_vt_is_player, ( void* )player_guard );
 #endif
-		ai_pillbox    = ( inner::step_fn )hook_calls( build::techn_pillbox_call, ( void* )pillbox );
+#ifdef _WIN64
+		ai_pillbox = ( inner::step_fn )mk::hook_call( build::address( physic, build::techn_pillbox_call ), ( void* )pillbox );
+#else
+		ai_pillbox = ( inner::step_fn )inner::hook_calls( build::techn_pillbox_call, ( void* )pillbox );
+#endif
 		ai_carry      = inner::hook_carry( carry_guard );
-		ai_think      = ( inner::step_fn )hook_calls( build::human_think_calls, ( void* )think );
+		ai_think      = ( inner::step_fn )inner::hook_calls( build::human_think_calls, ( void* )think );
 		ai_attack     = inner::hook_attack( attack );
-		ai_plane      = ( void ( * )( void*, char*, float ) )hook_calls( build::plane_steer_call, ( void* )plane );
+		ai_plane      = ( void ( * )( void*, char*, float ) )inner::hook_calls( build::plane_steer_call, ( void* )plane );
 		ai_helicopter = inner::hook_helicopter( helicopter );
-		ai_avoid      = ( uint8_t ( * )( void*, float*, float*, float*, uint8_t* ) )hook_calls( build::helicopter_avoid, ( void* )avoid );
+		ai_avoid      = ( uint8_t ( * )( void*, float*, float*, float*, uint8_t* ) )inner::hook_calls( build::helicopter_avoid, ( void* )avoid );
 		if ( !ai_think )
 		{
 			mk::log( "cannot hook the step of the soldiers: the AI keeps them" );
@@ -1120,7 +1119,7 @@ int mk::in_battle()
 	{
 		return 0;
 	}
-	uint32_t mode = at<uint32_t>( face, build::intereff_mode );
+	uint32_t mode = build::intereff_mode == build::none ? 1 : at<uint32_t>( face, build::intereff_mode ); // without its place the other signs decide
 	return ( mode == 1 || mode == 2 ) && !inner::waits( face ) && !at<uint8_t>( face, build::intereff_menu ) && !at<uint16_t>( face, build::intereff_deployment ) && !at<uint8_t>( face, build::intereff_ended ) && !at<uint32_t>( face, build::intereff_leaving );
 }
 
@@ -1138,7 +1137,7 @@ int mk::unit_is_players( void* unit )
 int mk::vehicle_take( void* vehicle )
 {
 	gtm_vehicle_state state;
-	if ( other_has( vehicle ) || vehicle_state( vehicle, &state ) || !state.alive || !install() || ( vehicle_kind( vehicle ) == GTM_PLANE && !ai_plane ) || ( vehicle_kind( vehicle ) == GTM_HELICOPTER && !( ai_helicopter && ai_avoid ) ) )
+	if ( session( -1 ) & GTM_NO_CONTROL || other_has( vehicle ) || vehicle_state( vehicle, &state ) || !state.alive || !install() || ( vehicle_kind( vehicle ) == GTM_PLANE && !ai_plane ) || ( vehicle_kind( vehicle ) == GTM_HELICOPTER && !( ai_helicopter && ai_avoid ) ) )
 	{
 		return -1;
 	}
@@ -1362,7 +1361,7 @@ int mk::vehicle_seat( void* unit )
 
 int mk::soldier_take( void* unit )
 {
-	if ( !unit || other_has( unit ) || !slot<char( ENGINE* )( void* )>( unit, build::unit_vt_is_human )( unit ) || !able( unit ) || !install() || !ai_think )
+	if ( session( -1 ) & GTM_NO_CONTROL || !unit || other_has( unit ) || !slot<char( ENGINE* )( void* )>( unit, build::unit_vt_is_human )( unit ) || !able( unit ) || !install() || !ai_think )
 	{
 		return -1;
 	}
@@ -1416,7 +1415,7 @@ void mk::soldier_input( const gtm_soldier_input* in )
 
 int mk::soldier_state( void* h, gtm_soldier_state* out )
 {
-	if ( !h || !readable( h, build::human_size ) || !slot<char( ENGINE* )( void* )>( h, build::unit_vt_is_human )( h ) )
+	if ( !h || !readable( h, build::unit_side + 4 ) || !slot<char( ENGINE* )( void* )>( h, build::unit_vt_is_human )( h ) )
 	{
 		return -1;
 	}
@@ -1447,7 +1446,7 @@ int mk::soldier_state( void* h, gtm_soldier_state* out )
 
 int mk::soldier_weapon( void* h, int index, gtm_weapon* out )
 {
-	bool  human  = h && readable( h, build::human_size ) && slot<char( ENGINE* )( void* )>( h, build::unit_vt_is_human )( h );
+	bool  human  = h && readable( h, build::unit_side + 4 ) && slot<char( ENGINE* )( void* )>( h, build::unit_vt_is_human )( h );
 	char* weapon = human ? soldiers_weapon( h, ( uint32_t )index ) : nullptr;
 	if ( !weapon || !at<void*>( weapon, build::weapon_def ) )
 	{
@@ -1657,7 +1656,7 @@ void mk::camera_set( const float position[3], float yaw, float pitch )
 	if ( !game_clear )
 	{
 		char* library = ( char* )module( "basic_game" );
-		game_clear    = library ? ( inner::clear_fn )hook_call( library + build::gamecam_clear_call, ( void* )clear ) : nullptr;
+		game_clear    = ( inner::clear_fn )hook_call( build::address( library, build::gamecam_clear_call ), ( void* )clear );
 	}
 	memcpy( camera_eye, position, sizeof camera_eye );
 	camera_set_now = true;

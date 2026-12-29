@@ -183,18 +183,20 @@ namespace
 		{
 			return library != nullptr;
 		}
-		take_hits = ( decltype( take_hits ) )mk::hook_call( library + build::techn_take_hits_call[0], ( void* )hits_guard );
+		take_hits = ( decltype( take_hits ) )inner::hook_calls( build::techn_take_hits, ( void* )hits_guard );
 		if ( !take_hits )
 		{
 			mk::log( "the hits of vehicles cannot be hooked: no protection" );
 			return false;
 		}
-		vehicle_blast     = ( decltype( vehicle_blast ) )mk::hook_vtable( library + build::techn_vtable, build::unit_vt_blast, ( void* )vehicle_blast_guard );
-		vehicle_wave      = ( decltype( vehicle_wave ) )mk::hook_vtable( library + build::techn_vtable, build::techn_vt_wave, ( void* )vehicle_wave_guard );
-		vehicle_splinters = ( decltype( vehicle_splinters ) )mk::hook_vtable( library + build::techn_vtable, build::techn_vt_splinters, ( void* )vehicle_splinters_guard );
-		human_blast       = ( decltype( human_blast ) )mk::hook_vtable( library + build::human_vtable, build::unit_vt_blast, ( void* )human_blast_guard );
-		human_hit         = ( decltype( human_hit ) )mk::hook_vtable( library + build::human_vtable, build::human_vt_hit, ( void* )human_hit_guard );
-		human_wave        = ( decltype( human_wave ) )mk::hook_vtable( library + build::human_vtable, build::human_vt_wave, ( void* )human_wave_guard );
+		void* vehicles    = build::address( library, build::techn_vtable );
+		void* humans      = build::address( library, build::human_vtable );
+		vehicle_blast     = ( decltype( vehicle_blast ) )mk::hook_vtable( vehicles, build::unit_vt_blast, ( void* )vehicle_blast_guard );
+		vehicle_wave      = ( decltype( vehicle_wave ) )mk::hook_vtable( vehicles, build::techn_vt_wave, ( void* )vehicle_wave_guard );
+		vehicle_splinters = ( decltype( vehicle_splinters ) )mk::hook_vtable( vehicles, build::techn_vt_splinters, ( void* )vehicle_splinters_guard );
+		human_blast       = ( decltype( human_blast ) )mk::hook_vtable( humans, build::unit_vt_blast, ( void* )human_blast_guard );
+		human_hit         = ( decltype( human_hit ) )mk::hook_vtable( humans, build::human_vt_hit, ( void* )human_hit_guard );
+		human_wave        = ( decltype( human_wave ) )mk::hook_vtable( humans, build::human_vt_wave, ( void* )human_wave_guard );
 		return true;
 	}
 
@@ -281,7 +283,10 @@ namespace
 		at<uint8_t>( v, build::techn_burns )        = 0;
 		at<uint32_t>( v, build::techn_fire_groups ) = 0;
 #ifdef _WIN64
-		( ( void ( * )( void* ) )( physic + build::techn_fire_end ) )( v );
+		if ( auto stop = ( void ( * )( void* ) )build::address( physic, build::techn_fire_end ) )
+		{
+			stop( v );
+		}
 #else
 		at<uint8_t>( v, build::techn_cook_off )       = 0;
 		at<uint8_t>( v, build::techn_fuel_holes + 4 ) = 0;

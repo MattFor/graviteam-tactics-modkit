@@ -1,4 +1,5 @@
 // The loader is a stand-in dinput8.dll: the game imports it, so Windows loads it with the game.
+#include "locate.h"
 #include "modkit.h"
 
 #include <cstdarg>
@@ -90,6 +91,9 @@ namespace
 		mk::session,
 		mk::unit_damage_get,
 		mk::unit_damage_set,
+		mk::engine_find,
+		mk::hook_calls,
+		mk::mouse_hold,
 	};
 
 	void load_mods()
@@ -114,6 +118,13 @@ namespace
 				mk::log( "mod %s: %s", entry.cFileName, mod ? "no gtm_mod_init export" : "cannot load" );
 				continue;
 			}
+#ifdef _WIN64
+			if ( !_stricmp( entry.cFileName, "multiplayer.dll" ) && !GetProcAddress( mod, "gtm_mod_finds_engine" ) )
+			{
+				mk::log( "mod %s: this old version writes to wrong places in a new build of the game: it needs an update to 1.6.0 or later", entry.cFileName );
+				continue;
+			}
+#endif
 			int index = mk::mod_add( mod, entry.cFileName );
 			if ( index < 0 )
 			{
@@ -149,8 +160,12 @@ namespace
 			mk::console_init();
 			mk::input_init();
 			load_mods();
+#ifdef _WIN64
+			locate::forget();
+#endif
 			mk::menu_init(); // last: the menu lies over what the mods draw
 		}
+		mk::input_poll();
 		ULONGLONG now = GetTickCount64();
 		if ( now < next )
 		{
@@ -210,6 +225,9 @@ namespace
 			{
 				mk::log( "base_main.codelib does not import PeekMessageA: the modkit stays off" );
 			}
+#ifdef _WIN64
+			mk::engine_locate();
+#endif
 			return 0;
 		}
 		mk::log( "base_main.codelib did not load: the modkit stays off" );

@@ -1,5 +1,26 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- The loader works with new builds of the Graviteam Tactics games without an update of the modkit. It finds its places in the
+  engine at each start. The 28 December 2026 build works.
+- `gtmod.h`: `engine_find` does the same for the places of a mod, and `hook_calls` hooks each call of a function.
+- `gtmod.h`: `mouse_hold` hides the cursor while the mouse turns a view.
+- `tools/gtmap` makes the map of the engine that this needs.
+- In the console, the names of `loader/build.h` are addresses, and `mouse` without numbers prints how far the mouse moved.
+
+### Changed
+
+- A place that is not found switches off what needs it, not the whole loader.
+- Multiplayer versions before 1.6.0 do not load: they write to wrong places in a new build of the game.
+
+### Fixed
+
+- A `gtctl` sandbox of Steel Armor has its own copy of the loader. Before, an install into the sandbox also changed the game.
+- `mouse_delta` counts all movements of a fast mouse. It counted one for each group of them, so a view moved in jumps.
+
 ## [1.4.1] - 16:11 CET 27-12-2026
 
 ### Fixed

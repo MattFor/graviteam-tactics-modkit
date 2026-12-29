@@ -32,7 +32,9 @@ namespace mk
 	bool                 guarded( int mod, void ( *fn )( void* ), void* arg, char* report = nullptr, size_t report_size = 0 );
 
 	// engine.cpp
-	bool        engine_ready(); // the object manager exists and the build fits
+	void        engine_locate(); // 64-bit: finds the places of build.h, on the loader's own thread
+	bool        engine_ready();  // the object manager exists and the build fits
+	int         engine_find( const void* map, size_t size, gtm_found* out, int count );
 	void*       objman();
 	void*       module( const char* name );
 	char*       units_library(); // the library with the vehicles and the soldiers
@@ -44,6 +46,7 @@ namespace mk
 	const char* sym( const void* addr, char* buf, size_t n );
 	int         control( const char* name, int down );
 	void*       hook_call( void* site, void* target );
+	void*       hook_calls( void* function, void* target );
 	void*       hook_vtable( void* vtable, size_t offset, void* target );
 
 	// console.cpp
@@ -53,6 +56,8 @@ namespace mk
 
 	// input.cpp
 	void input_init();
+	void input_poll();
+	void mouse_hold( int on );
 	int  key_down( int vk );
 	int  key_pressed( int vk );
 	void capture_key( int vk, int on );

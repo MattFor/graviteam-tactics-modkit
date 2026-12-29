@@ -13,9 +13,15 @@ namespace
 {
 	// The function at an address of the library with the units.
 	template <typename F>
-	F fn( uintptr_t address )
+	F fn( uintptr_t place )
 	{
-		return ( F )( mk::units_library() + address );
+#ifdef _WIN64
+		if ( place >= build::none )
+		{
+			return ( F )build::nothing;
+		}
+#endif
+		return ( F )( mk::units_library() + place );
 	}
 
 	void* nodes()
@@ -24,6 +30,16 @@ namespace
 		return library ? at<void*>( library, build::model_nodes ) : nullptr;
 	}
 } // namespace
+
+#ifdef _WIN64
+
+void* inner::hook_calls( uintptr_t function, void* target )
+{
+	char* code = build::address( mk::units_library(), function );
+	return code ? mk::hook_calls( code, target ) : nullptr;
+}
+
+#else
 
 void* inner::hook_sites( const uintptr_t* sites, size_t count, void* target )
 {
@@ -53,6 +69,8 @@ void* inner::hook_sites( const uintptr_t* sites, size_t count, void* target )
 	}
 	return old;
 }
+
+#endif
 
 #ifdef _WIN64
 
@@ -178,7 +196,7 @@ void inner::select( void* select, void* unit )
 
 bool inner::waits( void* intereff )
 {
-	return at<uint32_t>( intereff, build::intereff_question ) != 7;
+	return build::intereff_question != build::none && at<uint32_t>( intereff, build::intereff_question ) != 7; // 7: no message box
 }
 
 void inner::free_view( void*, bool )
@@ -227,17 +245,17 @@ void inner::set_busy( void* h, float seconds )
 
 inner::carry_fn inner::hook_carry( carry_fn target )
 {
-	return ( carry_fn )hook_sites( build::techn_carry_calls, std::size( build::techn_carry_calls ), ( void* )target );
+	return ( carry_fn )hook_calls( build::techn_carry, ( void* )target );
 }
 
 inner::step_fn inner::hook_attack( step_fn target )
 {
-	return ( step_fn )hook_sites( build::human_attack_call, std::size( build::human_attack_call ), ( void* )target );
+	return ( step_fn )hook_calls( build::human_attack_call, ( void* )target );
 }
 
 inner::step_fn inner::hook_helicopter( step_fn target )
 {
-	return ( step_fn )hook_sites( build::helicopter_call, std::size( build::helicopter_call ), ( void* )target );
+	return ( step_fn )hook_calls( build::helicopter_call, ( void* )target );
 }
 
 #else

@@ -61,8 +61,18 @@ namespace inner
 	void     calm( void* h );                              // no suppression, no panic
 	uint32_t pose( void* animations, uint32_t animation ); // the pose bits that it plays
 
+#ifdef _WIN64
+	// Hooks every call of a function in the library with the units. Returns that function, or null when there is no call.
+	void* hook_calls( uintptr_t function, void* target );
+#else
 	// Hooks each call site of one function. Returns that function, or null with nothing hooked when a site calls another one.
 	void* hook_sites( const uintptr_t* sites, size_t count, void* target );
+	template <size_t n>
+	void* hook_calls( const uintptr_t ( &sites )[n], void* target )
+	{
+		return hook_sites( sites, n, target );
+	}
+#endif
 	// The same for the functions that take their arguments in registers. The result is called as in 64-bit.
 	carry_fn hook_carry( carry_fn target );
 	step_fn  hook_attack( step_fn target );

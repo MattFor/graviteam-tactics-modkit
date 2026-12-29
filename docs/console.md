@@ -55,38 +55,39 @@ An answer that starts with `error:` is a failure.
 
 Every address argument is an expression. Numbers are hexadecimal.
 
-| Term              | Value                                            |
-|-------------------|--------------------------------------------------|
-| `1c0`, `0x1c0`    | A number                                         |
-| `adv_physic`      | The base address of a loaded game library        |
-| `@class:instance` | An engine object, such as `@i_gamecam:gamecam`   |
-| `[X]`             | The pointer stored at address X                  |
-| `$0` .. `$7`      | Eight buffers of 256 bytes for output parameters |
-| `%`               | The result of the last `call`                    |
-| `A+B`, `A-B`      | Sum and difference, no spaces                    |
+| Term              | Value                                                                            |
+|-------------------|----------------------------------------------------------------------------------|
+| `1c0`, `0x1c0`    | A number                                                                         |
+| `adv_physic`      | The base address of a loaded game library                                        |
+| `unit_position`   | A name of `loader/build.h`, as this build of the game has it. Tactics games only |
+| `@class:instance` | An engine object, such as `@i_gamecam:gamecam`                                   |
+| `[X]`             | The pointer stored at address X                                                  |
+| `$0` .. `$7`      | Eight buffers of 256 bytes for output parameters                                 |
+| `%`               | The result of the last `call`                                                    |
+| `A+B`, `A-B`      | Sum and difference, no spaces                                                    |
 
 The loader checks that memory is readable or writable before it touches it. A bad address in `call` is not checked:
 it stops the game.
 
 ## Commands
 
-| Command                       | Effect                                                                                          |
-|-------------------------------|-------------------------------------------------------------------------------------------------|
-| `help`                        | List all commands, with those that mods added                                                   |
-| `read TYPE ADDRESS [COUNT]`   | Print values. TYPE: `u8 u16 u32 i32 u64 f32 f64 ptr str`. COUNT is decimal                      |
-| `write TYPE ADDRESS VALUE...` | Write values of that type                                                                       |
-| `dump ADDRESS [LENGTH]`       | Hex dump                                                                                        |
-| `call ADDRESS [ARG...]`       | Call a function with up to eight arguments, print `rax`                                         |
-| `callf ADDRESS [ARG...]`      | The same, print the float result                                                                |
-| `objects [TEXT]`              | Engine objects whose `class:instance` name holds TEXT                                           |
-| `crew VEHICLE`                | The places of its crew and their weapons, such as `crew tec_18882221`                           |
-| `damage VEHICLE`              | How damaged its parts are from 0 to 1, its fuel, and its ammunition with the names and the kind |
-| `sight VEHICLE`               | The sights of its crew, where its shell is after 1000 m, and where a shell hits now             |
-| `messages OBJECT`             | The message handlers of an object                                                               |
-| `links OBJECT`                | The objects it points to, with the offset of each pointer                                       |
-| `control NAME [down\|up]`     | Trigger a control of the game by name. Without a state: press and release                       |
-| `key VK [down\|up]`           | Press a key or mouse button through the game's own input code. VK is decimal, or hex with `0x`  |
-| `mouse DX DY`                 | Move the mouse for the mods, in counts                                                          |
+| Command                       | Effect                                                                                                                 |
+|-------------------------------|------------------------------------------------------------------------------------------------------------------------|
+| `help`                        | List all commands, with those that mods added                                                                          |
+| `read TYPE ADDRESS [COUNT]`   | Print values. TYPE: `u8 u16 u32 i32 u64 f32 f64 ptr str`. COUNT is decimal                                             |
+| `write TYPE ADDRESS VALUE...` | Write values of that type                                                                                              |
+| `dump ADDRESS [LENGTH]`       | Hex dump                                                                                                               |
+| `call ADDRESS [ARG...]`       | Call a function with up to eight arguments, print `rax`                                                                |
+| `callf ADDRESS [ARG...]`      | The same, print the float result                                                                                       |
+| `objects [TEXT]`              | Engine objects whose `class:instance` name holds TEXT                                                                  |
+| `crew VEHICLE`                | The places of its crew and their weapons, such as `crew tec_18882221`                                                  |
+| `damage VEHICLE`              | How damaged its parts are from 0 to 1, its fuel, and its ammunition with the names and the kind                        |
+| `sight VEHICLE`               | The sights of its crew, where its shell is after 1000 m, and where a shell hits now                                    |
+| `messages OBJECT`             | The message handlers of an object                                                                                      |
+| `links OBJECT`                | The objects it points to, with the offset of each pointer                                                              |
+| `control NAME [down\|up]`     | Trigger a control of the game by name. Without a state: press and release                                              |
+| `key VK [down\|up]`           | Press a key or mouse button through the game's own input code. VK is decimal, or hex with `0x`                         |
+| `mouse [DX DY]`               | Move the mouse for the mods, in counts. Without numbers: how far it moved since the last time, and if the cursor shows |
 
 An argument of `call` is an address expression, `f:1.5` for a float or `s:text` for a C string. `ptr` values print as
 `library+offset` when they point into a game library. A call that crashes prints an error, and the game goes on.
@@ -96,9 +97,9 @@ An argument of `call` is an address expression, `f:1.5` for a float or `s:text` 
 ```sh
 gtctl cmd objects i_techn                              # the vehicles of the battle
 gtctl cmd messages @i_gamecam:gamecam                  # what the camera object handles
-gtctl cmd read f32 @i_techn:tec_18882221+1c0 3         # the position of one vehicle
-gtctl cmd read f32 '[@i_select:select+460]+1c0' 3      # the position of the selected unit
-gtctl cmd call '[[@i_select:select]+50]' @i_select:select @i_techn:tec_18882221 0 0    # select a unit
+gtctl cmd read f32 @i_techn:tec_18882221+unit_position 3         # the position of one vehicle
+gtctl cmd read f32 '[@i_select:select+select_current]+unit_position' 3      # the position of the selected unit
+gtctl cmd call '[[@i_select:select]+select_vt_set]' @i_select:select @i_techn:tec_18882221 0 0    # select a unit
 gtctl cmd control do_pause                             # the pause key
 gtctl cmd key 0x57 down                                # hold W
 gtctl cmd mouse 400 -30                                # mouse movement for the mods

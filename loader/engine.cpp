@@ -1,6 +1,9 @@
 // Engine access: build check, object lookup, message hooks.
 #include "build.h"
+#include "locate.h"
 #include "modkit.h"
+
+#include <atomic>
 
 #include <cstdio>
 #include <cstring>
@@ -38,7 +41,8 @@ namespace
 	hook  hooks[96];
 	int   hook_count;
 	void* manager;
-	int   state; // 0 not checked, 1 the build fits, -1 refused
+
+	std::atomic<int> state; // 0 not checked, 1 the build fits, -1 refused
 
 	void run( hook& h, int when, void* object, void* message )
 	{
@@ -117,59 +121,9 @@ namespace
 		}
 	}
 
+#ifndef _WIN64
 	bool build_fits()
 	{
-#ifdef _WIN64
-		static int picked = -1;
-		auto       fits   = []( const build::release& r, const build::library** bad, uint32_t* seen ) {
-			for ( const build::library& lib : r.libraries )
-			{
-				auto base = ( uint8_t* )GetModuleHandleA( lib.name );
-				if ( !base )
-				{
-					continue;
-				}
-				auto nt = ( IMAGE_NT_HEADERS* )( base + ( ( IMAGE_DOS_HEADER* )base )->e_lfanew );
-				if ( nt->FileHeader.TimeDateStamp != lib.timestamp || nt->OptionalHeader.SizeOfImage != lib.image_size )
-				{
-					*bad  = &lib;
-					*seen = nt->FileHeader.TimeDateStamp;
-					return false;
-				}
-			}
-			return true;
-		};
-		const build::library* bad  = nullptr;
-		uint32_t              seen = 0;
-		if ( picked >= 0 )
-		{
-			if ( fits( build::releases[picked], &bad, &seen ) )
-			{
-				return true;
-			}
-			mk::log( "%s is from another game build (time stamp %08x, expected %08x): the modkit stays off until it is updated", bad->name, seen, bad->timestamp );
-			return false;
-		}
-		for ( int i = 0; i < ( int )std::size( build::releases ); ++i )
-		{
-			const build::library* err = nullptr;
-			uint32_t              ts  = 0;
-			if ( fits( build::releases[i], &err, &ts ) )
-			{
-				picked        = i;
-				build::active = build::releases[i].values;
-				mk::log( "engine build %s", build::releases[i].name );
-				return true;
-			}
-			if ( !bad )
-			{
-				bad  = err;
-				seen = ts;
-			}
-		}
-		mk::log( "%s is from another game build (time stamp %08x, expected %08x): the modkit stays off until it is updated", bad->name, seen, bad->timestamp );
-		return false;
-#else
 		for ( const build::library& lib : build::libraries )
 		{
 			auto base = ( uint8_t* )GetModuleHandleA( lib.name );
@@ -185,9 +139,84 @@ namespace
 			}
 		}
 		return true;
-#endif
 	}
+#endif
 } // namespace
+
+#ifdef _WIN64
+asm( ".section .rdata\n"
+     "	.balign 16\n"
+     "engine_map:\n"
+     "	.incbin \"" ENGINE_MAP "\"\n"
+     "engine_map_end:\n"
+     "	.text" );
+extern "C" const char engine_map[], engine_map_end[];
+
+// Finds the places of build.h in the libraries of this game. The loader's own thread does it while the game starts.
+void mk::engine_locate()
+{
+	char folder[MAX_PATH];
+	GetModuleFileNameA( GetModuleHandleA( "base_main.codelib" ), folder, sizeof folder );
+	*strrchr( folder, '\\' )      = 0;
+	const ULONGLONG      start    = GetTickCount64();
+	const locate::answer engine   = locate::run( engine_map, ( size_t )( engine_map_end - engine_map ), folder );
+	int                  lost     = 0;
+	bool                 complete = engine.error.empty();
+	for ( build::engine::place* p = build::engine::place::first; p && complete; p = p->next )
+	{
+		const locate::place* is   = engine.find( p->name );
+		const size_t         last = strlen( p->name ) - 5;
+		if ( is && is->found )
+		{
+			p->value = is->value;
+			continue;
+		}
+		// without a size every element of an array is the first one: wrong, but no other memory
+		p->value = strlen( p->name ) > 5 && !strcmp( p->name + last, "_size" ) ? 0 : build::none;
+		complete = strncmp( p->name, "objman_", 7 ) && strncmp( p->name, "object_", 7 ) && strncmp( p->name, "message_", 8 );
+		++lost;
+		log( "%s is not in this build of the game: what needs it stays off", p->name );
+	}
+	if ( !complete )
+	{
+		log( "this build of the game is too different (%s): the modkit stays off until it is updated", engine.error.empty() ? "no object manager" : engine.error.c_str() );
+	}
+	else
+	{
+		log( "engine: %s, %d places not found, %llu ms", engine.reference ? "the build that the modkit was made with" : "another build", lost, GetTickCount64() - start );
+	}
+	state = complete ? 1 : -1;
+}
+
+int mk::engine_find( const void* map, size_t size, gtm_found* out, int count )
+{
+	char folder[MAX_PATH];
+	GetModuleFileNameA( GetModuleHandleA( "base_main.codelib" ), folder, sizeof folder );
+	*strrchr( folder, '\\' )    = 0;
+	const locate::answer engine = locate::run( map, size, folder );
+	int                  lost   = 0;
+	for ( gtm_found* p = out; p < out + count; ++p )
+	{
+		const locate::place* is = engine.find( p->name );
+		p->value                = is && is->found ? is->value : GTM_NOWHERE;
+		if ( p->value == GTM_NOWHERE )
+		{
+			++lost;
+			log( "%s is not in this build of the game", p->name );
+		}
+	}
+	return lost;
+}
+#else
+int mk::engine_find( const void*, size_t, gtm_found* out, int count )
+{
+	for ( int i = 0; i < count; ++i )
+	{
+		out[i].value = GTM_NOWHERE;
+	}
+	return count;
+}
+#endif
 
 bool mk::engine_ready()
 {
@@ -200,6 +229,13 @@ bool mk::engine_ready()
 	{
 		return false;
 	}
+#ifdef _WIN64
+	if ( !state )
+	{
+		return false; // engine_locate() still runs
+	}
+	manager = at<void*>( shell, build::objman_global );
+#else
 	if ( !state )
 	{
 		state = build_fits() ? 1 : -1;
@@ -208,9 +244,6 @@ bool mk::engine_ready()
 			return false;
 		}
 	}
-#ifdef _WIN64
-	manager = at<void*>( shell, build::objman_global );
-#else
 	// the frame of ShellStart is below this one on the main thread
 	auto       base = ( void** )( ( NT_TIB* )NtCurrentTeb() )->StackBase;
 	const auto type = ( char* )shell + build::objman_vtable;
@@ -295,11 +328,13 @@ int mk::on_message( const char* cls, const char* inst, const char* message, int 
 // A library can load late and an object can be built again, so this runs ten times a second.
 void mk::hooks_refresh()
 {
+#ifndef _WIN64
 	if ( !build_fits() )
 	{
 		state = -1;
 		return;
 	}
+#endif
 	for ( int i = 0; i < hook_count; ++i )
 	{
 		install( hooks[i] );
@@ -409,15 +444,37 @@ void* mk::hook_call( void* site, void* target )
 	return code + 5 + old;
 }
 
-// Replaces one slot of a vtable. Returns the old function.
-void* mk::hook_vtable( void* vtable, size_t offset, void* target )
+// Points every "call rel32" to function in its library to target. Returns the function, or null when nothing calls it.
+void* mk::hook_calls( void* function, void* target )
 {
-#ifndef _WIN64
-	if ( offset >= build::none )
+	HMODULE library;
+	if ( !GetModuleHandleExA( GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, ( const char* )function, &library ) )
 	{
 		return nullptr;
 	}
-#endif
+	auto base   = ( uint8_t* )library;
+	auto header = ( const IMAGE_NT_HEADERS* )( base + ( ( const IMAGE_DOS_HEADER* )base )->e_lfanew );
+	auto code = base + header->OptionalHeader.BaseOfCode, end = code + header->OptionalHeader.SizeOfCode;
+	bool any = false;
+	for ( ; code + 5 <= end; ++code )
+	{
+		int32_t rel;
+		memcpy( &rel, code + 1, 4 );
+		if ( *code == 0xe8 && code + 5 + rel == function )
+		{
+			any = hook_call( code, target ) || any;
+		}
+	}
+	return any ? function : nullptr;
+}
+
+// Replaces one slot of a vtable. Returns the old function.
+void* mk::hook_vtable( void* vtable, size_t offset, void* target )
+{
+	if ( !vtable || offset >= build::none )
+	{
+		return nullptr;
+	}
 	void** slot = ( void** )( ( char* )vtable + offset );
 	if ( !readable( slot, sizeof *slot ) )
 	{

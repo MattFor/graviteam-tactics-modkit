@@ -41,6 +41,7 @@ WRITTEN = (
 	"data/paths.cfgpack",
 	"dinput8.dll",
 	"dbghelp.dll",
+	"x3daudio1_7.dll",
 )  # what the game and an install of the modkit write
 
 

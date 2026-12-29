@@ -29,7 +29,9 @@ done
 "$gt" wait --engine 'Load time [0-9.]+ seconds' -t 300 >/dev/null
 check "the loader loads the example mod" '"$gt" wait --all "mod example.dll: loaded" -t 60 >/dev/null'
 check "the console lists the vehicles" '[ "$("$gt" cmd objects i_techn | wc -l)" -gt 0 ]'
-check "it reads memory" '"$gt" cmd read u32 @i_gamespec:gamespec+260 1 | grep -Eq "^[0-9]+"'
+side=gamespec_player_side
+[ "${GT_APP:-}" = 286280 ] && side=274 # its console has no names
+check "it reads memory" "\"\$gt\" cmd read u32 @i_gamespec:gamespec+$side 1 | grep -Eq '^[0-9]+'"
 check "a command of the mod answers" '"$gt" cmd speed 2>&1 | grep -Eq "^-?[0-9.]+$|select a vehicle"'
 check "a mod that crashes is switched off" '"$gt" wait --all "crash.dll is switched off" -t 20 >/dev/null'
 check "a bad call is an error, not a crash" '"$gt" cmd call "[@i_techn:$("$gt" cmd objects i_techn: | head -1 | cut -d" " -f1 | cut -d: -f2)]" 2>&1 | grep -q "error: crash"'

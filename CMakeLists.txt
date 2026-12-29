@@ -16,6 +16,8 @@ add_link_options(-static -Wl,--enable-stdcall-fixup)
 # the loader takes the place of a system DLL that the game imports
 if(CMAKE_SIZEOF_VOID_P EQUAL 8)
 	set(LOADER dinput8)
+	set(LOCATE loader/code.cpp loader/locate.cpp)
+	set_source_files_properties(loader/engine.cpp PROPERTIES COMPILE_DEFINITIONS "ENGINE_MAP=\"${CMAKE_SOURCE_DIR}/loader/engine.map\"" OBJECT_DEPENDS ${CMAKE_SOURCE_DIR}/loader/engine.map)
 	# starts before the game's first thread and prevents a deadlock of Wine
 	add_library(dbghelp SHARED loader/dbghelp.cpp)
 	install(TARGETS dbghelp RUNTIME DESTINATION .)
@@ -24,7 +26,7 @@ else()
 	# the engine keeps the stack at 4 bytes, and its functions remove their own arguments
 	add_compile_options(-msse2 -mfpmath=sse -mstackrealign --param=min-pagesize=0) # the last one: Windows' own header reads address 0x18 of a segment
 endif()
-add_library(${LOADER} SHARED loader/main.cpp loader/engine.cpp loader/console.cpp loader/input.cpp loader/game.cpp loader/inner.cpp loader/call32.cpp loader/draw.cpp loader/guard.cpp loader/menu.cpp loader/sight.cpp loader/status.cpp loader/status32.cpp loader/${LOADER}.def)
+add_library(${LOADER} SHARED loader/main.cpp loader/engine.cpp loader/console.cpp loader/input.cpp loader/game.cpp loader/inner.cpp loader/call32.cpp loader/draw.cpp loader/guard.cpp loader/menu.cpp loader/sight.cpp loader/status.cpp loader/status32.cpp ${LOCATE} loader/${LOADER}.def)
 target_include_directories(${LOADER} PRIVATE include)
 target_compile_definitions(${LOADER} PRIVATE GTM_VERSION="${PROJECT_VERSION}")
 

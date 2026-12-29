@@ -11,7 +11,7 @@ extern "C"
 {
 #endif
 
-#define GTM_API_VERSION 4
+#define GTM_API_VERSION 5
 
 	// An engine message handler. The message begins with two pointers, the second one its name.
 	typedef void ( *gtm_message_fn )( void* object, void* message, void* user );
@@ -214,7 +214,10 @@ extern "C"
 	{
 		GTM_SESSION = 1,
 		GTM_GUEST   = 2, // another PC decides: hits do no damage here
-		GTM_CHEATS  = 4  // the host allows cheats
+		GTM_CHEATS  = 4, // the host allows cheats
+
+		// Since version 5.
+		GTM_NO_CONTROL = 8 // the host does not allow a player to steer a unit: vehicle_take and soldier_take return -1
 	};
 
 	// Since version 3: one line of a page in the options menu.
@@ -243,6 +246,14 @@ extern "C"
 
 	// Runs after the player changed the option with this index, or chose the action.
 	typedef void ( *gtm_option_fn )( int index, void* user );
+
+// What engine_find fills in.
+#define GTM_NOWHERE ( ( uintptr_t )0xfff00000 )
+	typedef struct gtm_found
+	{
+		const char* name; // in the map
+		uintptr_t   value;
+	} gtm_found;
 
 	typedef struct gtm_api
 	{
@@ -485,6 +496,19 @@ extern "C"
 		// many bytes there are, set 0 when they fit the unit; both return -1 for no unit or too little room.
 		int ( *unit_damage_get )( void* unit, uint8_t* out, int size );
 		int ( *unit_damage_set )( void* unit, const uint8_t* from, int size );
+
+		// Since version 5. For a mod that needs more of the engine than this header has. map comes from tools/gtmap. It
+		// says how to find each place in a build of the game that is not known yet. Fills in the values: an address in
+		// its library, an offset of a field, or GTM_NOWHERE. Returns how many are not found. Call it in gtm_mod_init.
+		int ( *engine_find )( const void* map, size_t size, gtm_found* out, int count );
+
+		// Makes every "call rel32" of a function in its library call target instead. Returns the function, or NULL when
+		// nothing calls it.
+		void* ( *hook_calls )( void* function, void* target );
+
+		// Hides the cursor of the game and holds it in the middle of the window, for a view that the mouse turns. Call it in
+		// each frame of that view. on 0, or a third of a second without a call, gives the cursor back.
+		void ( *mouse_hold )( int on );
 	} gtm_api;
 
 	// Called once on the game's main thread after the engine has started. Return 0 to stay loaded.

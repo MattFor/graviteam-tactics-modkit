@@ -17,6 +17,19 @@ namespace
 	int      mouse_x, mouse_y;
 	int      seen_x[mk::max_mods], seen_y[mk::max_mods]; // where the mouse was when a mod asked last
 
+	ULONGLONG asked;      // when a mod wanted the movement last
+	ULONGLONG hold_until; // a mod hides the cursor
+	int       hides;      // how often ShowCursor was called for it
+
+	void moved( const RAWINPUT& raw )
+	{
+		if ( raw.header.dwType == RIM_TYPEMOUSE && !( raw.data.mouse.usFlags & MOUSE_MOVE_ABSOLUTE ) )
+		{
+			mouse_x += raw.data.mouse.lLastX;
+			mouse_y += raw.data.mouse.lLastY;
+		}
+	}
+
 	// Raw mouse movement, from the window messages i_input gets. It does not stop at the screen edge.
 	void raw_mouse( void*, void* message, void* )
 	{
@@ -27,11 +40,30 @@ namespace
 		RAWINPUT raw;
 		UINT     size = sizeof raw;
 		auto     data = ( HRAWINPUT ) * ( LPARAM* )( ( char* )message + build::winmes_lparam );
-		if ( GetRawInputData( data, RID_INPUT, &raw, &size, sizeof( RAWINPUTHEADER ) ) != ( UINT )-1 && raw.header.dwType == RIM_TYPEMOUSE && !( raw.data.mouse.usFlags & MOUSE_MOVE_ABSOLUTE ) )
+		if ( GetRawInputData( data, RID_INPUT, &raw, &size, sizeof( RAWINPUTHEADER ) ) != ( UINT )-1 )
 		{
-			mouse_x += raw.data.mouse.lLastX;
-			mouse_y += raw.data.mouse.lLastY;
+			moved( raw );
 		}
+#ifdef _WIN64
+		// The engine takes all other packets out of the queue after this one, and a fast mouse sends many in one frame. While a
+		// mod turns the view with the mouse, they are counted here. The 32-bit engine leaves them in the queue.
+		while ( GetTickCount64() - asked < 500 )
+		{
+			alignas( 8 ) char list[64 * sizeof( RAWINPUT )];
+			size             = sizeof list;
+			const UINT count = GetRawInputBuffer( ( RAWINPUT* )list, &size, sizeof( RAWINPUTHEADER ) );
+			if ( !count || count == ( UINT )-1 )
+			{
+				break;
+			}
+			using QWORD = uint64_t; // for NEXTRAWINPUTBLOCK: MinGW has no such type
+			auto each   = ( const RAWINPUT* )list;
+			for ( UINT i = 0; i < count; ++i, each = NEXTRAWINPUTBLOCK( each ) )
+			{
+				moved( *each );
+			}
+		}
+#endif
 	}
 
 	void filter( void*, void* message, void* )
@@ -73,8 +105,47 @@ void mk::input_init()
 	on_message( "i_input", "input", "winmes", GTM_BEFORE, raw_mouse, nullptr );
 }
 
+// The window keeps the cursor inside while a mod holds it, and other windows get it back when the game loses the focus.
+void mk::input_poll()
+{
+	HWND       window = GetActiveWindow();
+	const bool hold   = window && window == GetForegroundWindow() && GetTickCount64() < hold_until;
+	if ( hold )
+	{
+		RECT area, is;
+		GetClientRect( window, &area );
+		POINT middle = { area.right / 2, area.bottom / 2 };
+		ClientToScreen( window, &middle );
+		const RECT spot = { middle.x, middle.y, middle.x + 1, middle.y + 1 };
+		if ( !GetClipCursor( &is ) || memcmp( &is, &spot, sizeof is ) )
+		{
+			ClipCursor( &spot );
+		}
+		CURSORINFO info = { sizeof info, 0, nullptr, {} };
+		while ( GetCursorInfo( &info ) && info.flags & CURSOR_SHOWING && hides < 64 )
+		{
+			ShowCursor( FALSE );
+			++hides;
+		}
+	}
+	else if ( hides )
+	{
+		ClipCursor( nullptr );
+		for ( ; hides; --hides )
+		{
+			ShowCursor( TRUE );
+		}
+	}
+}
+
+void mk::mouse_hold( int on )
+{
+	hold_until = on ? GetTickCount64() + 333 : 0;
+}
+
 void mk::mouse_delta( int* dx, int* dy )
 {
+	asked       = GetTickCount64();
 	int mod     = mod_calling( __builtin_return_address( 0 ) );
 	*dx         = mouse_x - seen_x[mod];
 	*dy         = mouse_y - seen_y[mod];

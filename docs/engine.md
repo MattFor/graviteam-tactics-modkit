@@ -5,24 +5,34 @@ and each fact here was confirmed in the running game with the [console](console.
 
 ## Game builds
 
-The loader checks the engine build at start:
+The loader finds its places in the engine by itself at each start, also in a build that is newer than the loader:
 
-| Game                            | Engine          | Build                                | Modkit          |
-|---------------------------------|-----------------|--------------------------------------|-----------------|
-| Steel Armor: Blaze of War       | GRAVITECH2 5.81 | linked on 26 September 2015          | 1.4.0 and later |
-| Graviteam Tactics: Tunisia 1943 | GRAVITECH3 6.02 | `Dec 27 2026 00:49:33 final release` | 1.4.1 and later |
-| Graviteam Tactics: Mius-Front   | GRAVITECH3 6.02 | `Dec 27 2026 00:49:33 final release` | 1.4.1 and later |
-| Graviteam Tactics: Tunisia 1943 | GRAVITECH3 6.02 | `Dec 18 2026 16:03:54 final release` | 1.0.2 and later |
-| Graviteam Tactics: Mius-Front   | GRAVITECH3 6.02 | `Dec 18 2026 16:03:54 final release` | 1.0.2 and later |
-| Graviteam Tactics: Tunisia 1943 | GRAVITECH3 6.02 | `Nov 21 2026 16:21:40 final release` | 1.0.0, 1.0.1    |
-| Graviteam Tactics: Mius-Front   | GRAVITECH3 6.02 | `Nov 21 2026 16:21:40 final release` | 1.0.1           |
+| Game                                           | Engine          | Builds                                           |
+|------------------------------------------------|-----------------|--------------------------------------------------|
+| Graviteam Tactics: Tunisia 1943 and Mius-Front | GRAVITECH3 6.02 | Tested: 21 November, 18, 27 and 28 December 2026 |
+| Steel Armor: Blaze of War                      | GRAVITECH2 5.81 | Linked on 26 September 2015. It gets no updates  |
 
 Both Graviteam Tactics games ship the same libraries, byte for byte. Steel Armor has an older, 32-bit build of the same
-engine: see [Steel Armor](#steel-armor).
+engine: see [Steel Armor](#steel-armor). The game writes its build to `out/common_engine.log` at each start.
 
-The game writes its build to `out/common_engine.log` at each start. `loader/build.h`, and `loader/build32.h` for Steel
-Armor, hold the link time stamp and the size of each game library, with every address and offset that the loader uses. When one library differs, the
-loader writes one line to `modkit/modkit.log` and does nothing more. The game then runs without mods.
+### How the loader finds a place
+
+A place is the address of a function, the offset of a field, the size of a structure or the slot of a virtual function.
+`loader/build.h` has one `PLACE( name, number )` line for each.
+
+1. `tools/gtmap` reads the libraries of one known build. It follows the engine's class names through the code, so it knows
+   which instructions use which place. It writes `loader/engine.map`: some hundred functions as short codes without
+   addresses, and the instructions in them that hold a place.
+2. At its start, the loader reads the libraries of the game in the same way. It finds the function that is most like each
+   one of the map. Then it reads the number out of the same instruction.
+3. The instructions vote. A number counts when it has at least two times the votes of all others. If not, the place is not
+   found.
+
+In the build that the map was made from, the loader takes the numbers of `build.h` and reads no code. In another one, this
+takes about one second. `modkit/modkit.log` says how many places are not found, and their names.
+
+A place that is not found switches off only what needs it: a field reads as zero, and a function does nothing. When the
+base of the engine's object system is not found, the loader does nothing at all, and the game runs without mods.
 
 ## Libraries
 
@@ -220,18 +230,27 @@ things differ for a mod that reaches past the API, and for work on the loader:
 
 ## A new game build
 
-When the game updates, the loader turns itself off. To bring it back:
+A new build needs no new release as long as the log says `0 places not found`. The map ages with each update, because the code
+moves away from it. To make it fresh, with `FOLDER` as `bin/rel/x64` of the new build:
 
-1. Read the new time stamps and sizes: `objdump -p FILE.codelib | grep -E 'Time/Date|SizeOfImage'`. Put them in
-   `libraries[]` of `loader/build.h`.
-2. Decompile the libraries that changed: `tools/gtre decompile adv_physic basic_game`. It needs Ghidra.
-3. Find each address of `build.h` again. `tools/gtre fn LIBRARY /REGEX` finds a function by a string or a constant
-   that it uses. An object that grew moves every field after the new one. A virtual function can move to another
-   slot. The compiler can copy a call into more than one place: list each copy in `techn_drive_calls` and
-   `human_think_calls`. `techn_size` and `human_size` are the sizes the game allocates for a vehicle and a soldier.
-4. Check each one in the running game before any code writes to it: `read` the field and compare it with what the
-   screen shows. A name or a count next to a field is a good check that the address is right.
-5. Run `tests/loader`, then the battle test of each mod. They need a saved quick battle.
+```sh
+alias gtmap='uv run --with iced-x86 --with numpy tools/gtmap'
+gtmap show FOLDER                  # each place: the old number, the new one, the votes for and against
+gtmap move FOLDER                  # write the new numbers into loader/build.h
+gtmap build FOLDER --older OLD     # make the map again; it prefers code that did not change since OLD
+```
+
+`move` writes nothing when a place is not found. Find that one by hand:
+
+1. Decompile the library: `tools/gtre decompile adv_physic`. It needs Ghidra.
+2. `tools/gtre fn LIBRARY /REGEX` finds a function by a string or a constant that it uses.
+3. Put the number into `build.h`. Check it in the running game before any code writes to it: `read` the field and compare it
+   with what the screen shows.
+
+Then run `tests/loader` and the battle test of each mod. They need a saved quick battle.
+
+A new place gets a `PLACE` line in `build.h`. `tools/gtmap/engine.py` says what the names mean: which object a field belongs
+to, where a pointer goes, which arguments a function has. `gtmap build` lists the places that no code tells about.
 
 The decompiled listings are made from the game's files. They stay in `~/.cache/graviteam-tactics-modkit`, outside
 the repository.

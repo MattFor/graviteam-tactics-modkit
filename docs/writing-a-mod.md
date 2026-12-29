@@ -32,7 +32,7 @@ own, with CMake, options, a battle test and a release.
 |------------------------------------|---------------------------------------------------------------------------------------|
 | Run code each frame or on an event | `on_message`: before or after any message handler of any engine object                |
 | Find engine objects                | `find`, `module`                                                                      |
-| Read the keyboard and the mouse    | `key_down`, `key_pressed`, `mouse_delta`                                              |
+| Read the keyboard and the mouse    | `key_down`, `key_pressed`, `mouse_delta`, `mouse_hold`                                |
 | Take keys away from the game       | `capture_key`                                                                         |
 | Press the game's own controls      | `control`                                                                             |
 | Know when a menu covers the battle | `in_battle`                                                                           |
@@ -96,8 +96,12 @@ row without a key name, such as an action, is not saved.
 - `gtm_message_seconds` gives the game time that a "tick" message is for.
 - Steel Armor has no planes and no pillboxes, and its helicopters do not turn their nose to the aim point.
 - `session( -1 )` tells whether a multiplayer battle runs. Then the units of other players are not the mod's to change.
-- What the API does not cover, a mod reaches through `find` and offsets of its own. Keep such offsets in one place:
-  they change with each game build. [docs/engine.md](engine.md) tells how to find them.
+- What the API does not cover, a mod reaches through `find` and places of its own. They change with each game build, so the
+  mod finds them at its start with `engine_find` and a map of its own. `tools/gtmap build` makes the map from `PLACE` lines
+  in a header (`--header`, `--map`), with a file that says what the names mean (`--spec`). `src/places.h`, `tools/places.py`
+  and `find_places()` of the [performance mod](https://github.com/MattFor/graviteam-tactics-performance) are a small example.
+- To hook a function that is not virtual, use `hook_calls`: it finds each call of it. A mod with the addresses of the calls
+  breaks when the compiler copies one.
 
 ## Test loop
 

@@ -125,7 +125,8 @@ namespace
 		return start;
 	}
 
-	// Address expressions: hex numbers, library names, @class:instance, $N, %, [x] reads a pointer, joined by + and -.
+	// Address expressions: hex numbers, library names, names of build.h, @class:instance, $N, %, [x] reads a pointer, joined
+	// by + and -.
 	struct parser
 	{
 		const char* p;
@@ -190,8 +191,17 @@ namespace
 			{
 				return value;
 			}
+#ifdef _WIN64
+			for ( const auto* place = build::engine::place::first; place; place = place->next )
+			{
+				if ( !strcmp( place->name, name ) )
+				{
+					return place->value == build::none ? fail( "this build of the game does not have it" ) : place->value;
+				}
+			}
+#endif
 			void* mod = mk::module( name );
-			return mod ? ( uintptr_t )mod : fail( "not a number, a loaded library or an object" );
+			return mod ? ( uintptr_t )mod : fail( "not a number, a name, a loaded library or an object" );
 		}
 
 		uintptr_t sum()
@@ -656,14 +666,21 @@ namespace
 		w( "ok" );
 	}
 
-	// mouse DX DY: mouse movement for the mods, in counts
+	// mouse DX DY: mouse movement for the mods, in counts. Without them: how far it moved, and the cursor
 	void cmd_mouse( const char* args, char* reply, size_t size, void* )
 	{
 		writer w{ reply, size };
 		int    dx = 0, dy = 0;
-		sscanf( args, "%d %d", &dx, &dy );
-		mk::mouse_move( dx, dy );
-		w( "ok" );
+		if ( sscanf( args, "%d %d", &dx, &dy ) == 2 )
+		{
+			mk::mouse_move( dx, dy );
+			w( "ok" );
+			return;
+		}
+		CURSORINFO cursor = { sizeof cursor, 0, nullptr, {} };
+		GetCursorInfo( &cursor );
+		mk::mouse_delta( &dx, &dy );
+		w( "moved %d %d cursor %s at %ld %ld", dx, dy, cursor.flags & CURSOR_SHOWING ? "shown" : "hidden", cursor.ptScreenPos.x, cursor.ptScreenPos.y );
 	}
 
 	void cmd_help( const char*, char* reply, size_t size, void* )
@@ -740,7 +757,7 @@ void mk::console_init()
 	add_command( "links", "OBJECT: objects it links to, with the offset of each pointer", cmd_links, nullptr );
 	add_command( "control", "NAME [down|up]: trigger a control of the key binding table, such as do_pause", cmd_control, nullptr );
 	add_command( "key", "VK [down|up]: press a key or mouse button (virtual-key code, 0x for hex)", cmd_key, nullptr );
-	add_command( "mouse", "DX DY: move the mouse for the mods", cmd_mouse, nullptr );
+	add_command( "mouse", "[DX DY]: move the mouse for the mods, or print how far it moved since the last time and if the cursor shows", cmd_mouse, nullptr );
 }
 
 // Each line of command.txt is "ID COMMAND ARGS". The answer lines carry [ID] and end with "[ID] done".
