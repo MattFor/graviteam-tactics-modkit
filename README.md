@@ -94,4 +94,4 @@ Delete `dinput8.dll`, `dbghelp.dll` (Steel Armor: `x3daudio1_7.dll`) and the `mo
 
 MIT, see [LICENSE](LICENSE). By [MattFor](https://github.com/MattFor).
 
-This project is not affiliated with Graviteam. It holds no game files.
+This project is not affiliated with [Graviteam](https://graviteam.com/). It holds no game files.
